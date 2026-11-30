@@ -777,3 +777,22 @@ TEST(DcDungeonQueueFillPlanner, ThresholdOfOneMeansNoOneElseOnline)
     EXPECT_FALSE(FillOpen(false, 1, 1));
     EXPECT_TRUE(FillOpen(false, 2, 1));
 }
+
+// The failure notice tells the player why, in plain words, and keeps the
+// sentence they knew when there is no reason to give.
+TEST(DcDungeonQueueFillPlanner, FailureNoticeCarriesThePlayerReason)
+{
+    EXPECT_EQ(FailureNotice(NoProposalIn(120)),
+              "|cffff8000[Dungeon Finder]|r Could not fill your group this time "
+              "(no group proposal in 120 s) \xe2\x80\x94 you are still queued normally.");
+    EXPECT_EQ(FailureNotice(""),
+              "|cffff8000[Dungeon Finder]|r Could not fill your group this time "
+              "\xe2\x80\x94 you are still queued normally.");
+}
+
+TEST(DcDungeonQueueFillPlanner, NoBotForRoleNamesTheRoleInPlainWords)
+{
+    EXPECT_EQ(NoBotForRole("tank"), "no bot can play tank");
+    EXPECT_EQ(NoBotForRole("heal"), "no bot can play healer");
+    EXPECT_EQ(NoBotForRole("dps"), "no bot can play damage");
+}

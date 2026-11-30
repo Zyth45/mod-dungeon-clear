@@ -123,7 +123,10 @@ public:
     // waiting on a queue that is quietly slower than they were promised.
     // Cancelling, matching with real players, and the player leaving the
     // group are not failures and say nothing.
-    void Release(std::string const& reason, bool notifyPlayer = false);
+    // `playerReason`: the few plain words the player reads in the failure
+    // notice (FailureNotice); `reason` stays the operator's wording.
+    void Release(std::string const& reason, bool notifyPlayer = false,
+                 std::string const& playerReason = {});
 
     std::string StatusLine() const;
 
@@ -296,6 +299,7 @@ private:
     std::uint32_t _totalMs = 0;
     std::string _releaseReason;
     bool _notifyPlayer = false;
+    std::string _playerReason;
 };
 
 #endif  // _PLAYERBOT_DCDUNGEONQUEUEFILLJOB_H

@@ -137,12 +137,14 @@ void DcDungeonQueueFillJob::EnterStage(Stage s)
     _stageMs = 0;
 }
 
-void DcDungeonQueueFillJob::Release(std::string const& reason, bool notifyPlayer)
+void DcDungeonQueueFillJob::Release(std::string const& reason, bool notifyPlayer,
+                                    std::string const& playerReason)
 {
     if (_stage == Stage::Releasing || _stage == Stage::Done)
         return;
     _releaseReason = reason;
     _notifyPlayer = notifyPlayer;
+    _playerReason = playerReason;
     EnterStage(Stage::Releasing);
 }
 
@@ -233,7 +235,7 @@ void DcDungeonQueueFillJob::TickObserved()
     }
 
     if (_stageMs >= SetupTimeoutMs())
-        Release("queue never reached QUEUED", /*notifyPlayer*/ true);
+        Release("queue never reached QUEUED", /*notifyPlayer*/ true, "your queue did not start");
 }
 
 std::vector<DcDungeonQueueFillPlanner::Human> DcDungeonQueueFillJob::ReadHumans() const
@@ -645,7 +647,7 @@ void DcDungeonQueueFillJob::TickClaiming()
             Release(std::string("no available ") + slot.plan.role +
                         " character of a CoA class in the addclass pool — pre-seed with "
                         "`.playerbots addclass`",
-                    /*notifyPlayer*/ true);
+                    /*notifyPlayer*/ true, DcDungeonQueueFillPlanner::NoBotForRole(slot.plan.role));
             return;
         }
 
@@ -673,7 +675,7 @@ void DcDungeonQueueFillJob::TickClaiming()
         {
             Release(std::string("no available ") + slot.plan.role +
                     " class in the addclass pool — pre-seed with `.playerbots addclass`",
-                    /*notifyPlayer*/ true);
+                    /*notifyPlayer*/ true, DcDungeonQueueFillPlanner::NoBotForRole(slot.plan.role));
             return;
         }
     }
@@ -717,7 +719,8 @@ void DcDungeonQueueFillJob::TickLoggingIn()
 
     if (_stageMs >= SetupTimeoutMs())
         Release("bots did not finish logging in (pool contention, MaxAddedBots cap, "
-                "or a login failure — see the server log)", /*notifyPlayer*/ true);
+                "or a login failure — see the server log)", /*notifyPlayer*/ true,
+                "the bots took too long to log in");
 }
 
 // Put every bot down in its faction's capital before anything else touches it.
@@ -790,7 +793,7 @@ void DcDungeonQueueFillJob::TickEvicting()
     if (_stageMs >= SetupTimeoutMs())
         Release("bots could not be moved out to a capital city (a bot stuck mid-teleport, or a "
                 "world DB with no Stormwind/Orgrimmar game_tele row)",
-                /*notifyPlayer*/ true);
+                /*notifyPlayer*/ true, "the bots could not be gathered");
 }
 
 // One factory roll per world tick, under the realm-wide ration shared with the
@@ -800,7 +803,7 @@ void DcDungeonQueueFillJob::TickProvisioning()
 {
     if (_stageMs >= SetupTimeoutMs())
     {
-        Release("provisioning timed out", /*notifyPlayer*/ true);
+        Release("provisioning timed out", /*notifyPlayer*/ true, "setting up the bots took too long");
         return;
     }
 
@@ -842,7 +845,7 @@ void DcDungeonQueueFillJob::TickProvisioning()
             }
             Release(std::string("no character of a CoA class in the addclass pool can play the ") +
                         slot.plan.role,
-                    /*notifyPlayer*/ true);
+                    /*notifyPlayer*/ true, DcDungeonQueueFillPlanner::NoBotForRole(slot.plan.role));
             return;
         }
 
@@ -871,7 +874,7 @@ void DcDungeonQueueFillJob::TickProvisioning()
         Release(std::string("no premade spec template matching '") + slot.plan.specName +
                 "' for " + DcBotProvisioning::ClassToken(slot.plan.classId) +
                 " (Playerbots.PremadeSpecName.*) — cannot force the " + slot.plan.role,
-                /*notifyPlayer*/ true);
+                /*notifyPlayer*/ true, DcDungeonQueueFillPlanner::NoBotForRole(slot.plan.role));
         return;
     }
 
@@ -907,7 +910,7 @@ void DcDungeonQueueFillJob::TickSanitizing()
 {
     if (_stageMs >= SetupTimeoutMs())
     {
-        Release("sanitizing timed out", /*notifyPlayer*/ true);
+        Release("sanitizing timed out", /*notifyPlayer*/ true, "setting up the bots took too long");
         return;
     }
 
@@ -1045,7 +1048,7 @@ void DcDungeonQueueFillJob::TickQueueing()
                 return;
             }
         Release("bots would not enter the queue (their own lock maps refused every dungeon)",
-                /*notifyPlayer*/ true);
+                /*notifyPlayer*/ true, "the bots are locked out of these dungeons");
     }
 }
 
@@ -1164,7 +1167,7 @@ void DcDungeonQueueFillJob::TickWaiting()
         _sawProposal = false;
         if (++_proposalFailures > 1)
         {
-            Release("the proposal failed twice", /*notifyPlayer*/ true);
+            Release("the proposal failed twice", /*notifyPlayer*/ true, "the group proposal failed twice");
             return;
         }
         LOG_INFO("playerbots.dungeonclear.queuefill",
@@ -1188,7 +1191,9 @@ void DcDungeonQueueFillJob::TickWaiting()
     if (_stageMs >= DcSettings::GetUInt(ObjectGuid::Empty,
                                         "DungeonQueueFill.MatchTimeoutSec") * 1000)
     {
-        Release("match timed out", /*notifyPlayer*/ true);
+        Release("match timed out", /*notifyPlayer*/ true,
+                DcDungeonQueueFillPlanner::NoProposalIn(DcSettings::GetUInt(
+                    ObjectGuid::Empty, "DungeonQueueFill.MatchTimeoutSec")));
     }
 }
 
@@ -1340,14 +1345,15 @@ void DcDungeonQueueFillJob::TickReleasing()
     if (_notifyPlayer)
         if (Player* const player = FindPlayer())
             ChatHandler(player->GetSession())
-                .PSendSysMessage("|cffff8000[Dungeon Finder]|r Could not fill your group this "
-                                 "time — you are still queued normally.");
+                .SendSysMessage(DcDungeonQueueFillPlanner::FailureNotice(_playerReason));
 
     // A release the player was told about is a failure they saw: WARN, so the
     // reason survives the default Logger.playerbots level.
     if (_notifyPlayer)
-        LOG_WARN("playerbots.dungeonclear.queuefill", "QUEUEFILL {} released after {}s — {}", _id,
-                 _totalMs / 1000, _releaseReason.empty() ? "done" : _releaseReason);
+        LOG_WARN("playerbots.dungeonclear.queuefill",
+                 "QUEUEFILL {} released after {}s — {} (player told: {})", _id, _totalMs / 1000,
+                 _releaseReason.empty() ? "done" : _releaseReason,
+                 _playerReason.empty() ? "no reason" : _playerReason);
     else
         LOG_INFO("playerbots.dungeonclear.queuefill", "QUEUEFILL {} released after {}s — {}", _id,
                  _totalMs / 1000, _releaseReason.empty() ? "done" : _releaseReason);

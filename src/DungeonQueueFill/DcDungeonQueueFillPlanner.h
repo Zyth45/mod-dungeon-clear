@@ -174,6 +174,32 @@ namespace DcDungeonQueueFillPlanner
         return enable || maxHumansOnline > 0;
     }
 
+    // The notice a player gets when a fill gives up: they stay in the real
+    // queue and are told why in a few plain words, so a failure can be
+    // understood without the server log. An empty reason keeps the bare
+    // sentence. Pure, for the tests.
+    inline std::string FailureNotice(std::string const& reason)
+    {
+        std::string out = "|cffff8000[Dungeon Finder]|r Could not fill your group this time";
+        if (!reason.empty())
+            out += " (" + reason + ")";
+        out += " \xe2\x80\x94 you are still queued normally.";
+        return out;
+    }
+
+    // "no bot can play tank" from a role token ("tank" | "heal" | "dps").
+    inline std::string NoBotForRole(std::string const& role)
+    {
+        std::string const word = role == "heal" ? "healer" : role == "dps" ? "damage" : role;
+        return "no bot can play " + word;
+    }
+
+    // "no group proposal in 120 s".
+    inline std::string NoProposalIn(std::uint32_t seconds)
+    {
+        return "no group proposal in " + std::to_string(seconds) + " s";
+    }
+
     // Role token -> the single role bit. kRoleNone for an unknown token.
     std::uint8_t MaskForRole(char const* role);
 
