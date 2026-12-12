@@ -91,6 +91,9 @@ TEST(DcClassicRaidsTest, ZulGurubGongEventGatesArlokk)
     // Repeatable keeps it pending (no not-spawned stall) until she dies.
     EXPECT_TRUE(ev->repeatable);
     EXPECT_EQ(ev->panelGatesBossEntry, 14515u);
+    // The pull hold covers the gong platform only, not the ~58 elites within the
+    // default 80yd.
+    EXPECT_FLOAT_EQ(ev->summonHoldRadius, 20.0f);
     ASSERT_EQ(ev->steps.size(), 1u);
     EXPECT_EQ(ev->steps[0].kind, EventStepKind::UseGameObject);
     EXPECT_EQ(ev->steps[0].goEntry, 180526u);
