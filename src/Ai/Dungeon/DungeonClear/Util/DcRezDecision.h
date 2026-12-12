@@ -90,6 +90,11 @@ namespace DcRezDecision
         std::uint32_t pendingSinceMs = 0;     // recovery clock; 0 = not running
         std::uint32_t timeoutMs = 90000;      // PostCombatRezTimeoutSecs * 1000
         bool          partyEngaged = false;  // freezes the timeout
+        // Raid runs: an expired recovery clock stands down (carry on short-handed)
+        // instead of disabling the run. One body nobody raised in time must not end a
+        // raid that still has most of its members standing; the next fight resets
+        // the clock and the recovery is tried again after it.
+        bool          standDownOnTimeout = false;
 
         // --- raid wipe semantics ---------------------------------------------
         // Fraction of same-map members that must be DEAD (with nobody engaged)
@@ -507,6 +512,13 @@ namespace DcRezDecision
         if (!in.partyEngaged && in.pendingSinceMs != 0 && in.timeoutMs != 0 &&
             in.nowMs - in.pendingSinceMs >= in.timeoutMs)
         {
+            if (in.standDownOnTimeout)
+            {
+                r.outcome = Outcome::None;
+                r.reason = Reason::StalledStandDown;
+                r.rezzerIdx = -1;
+                return r;
+            }
             r.outcome = Outcome::Disable;
             r.reason = Reason::TimedOut;
             return r;
