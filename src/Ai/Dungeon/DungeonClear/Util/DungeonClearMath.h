@@ -706,6 +706,15 @@ namespace DungeonClearMath
         return isCreature && isTrigger;
     }
 
+    // Leader-assist groupmate fallback, with hysteresis (DC_LEADER_ASSIST_COLOCATED_
+    // RELEASE): yield inside `colocated`, and keep yielding out to `release` for the
+    // member the rung last yielded beside. True = yield the tick to the ladder.
+    inline bool LeaderAssistFallbackYields(float memberDist, bool latchedOnMember,
+                                           float colocated, float release)
+    {
+        return memberDist <= colocated || (latchedOnMember && memberDist <= release);
+    }
+
     // "Can this follower attack from where it stands?" for the camp-assist handoff,
     // expressed in the SAME metric the stock reach action enforces.
     //

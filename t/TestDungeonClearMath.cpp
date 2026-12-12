@@ -3940,3 +3940,18 @@ TEST(DungeonClearPackShelfTest, AWalkInGiveUpWithoutAPullIsNotShelved)
 {
     EXPECT_FALSE(ShouldShelvePackForRun(/*pullTouchedPack*/ false, /*packInCombat*/ false));
 }
+
+// The leader-assist groupmate fallback's hysteresis. Unlatched it is the plain
+// co-located threshold; latched on the member it just yielded beside, it holds out
+// to the release band, so a follower trailing the tank at 5-6yd can no longer flip
+// the rung every tick.
+TEST(DungeonClearLeaderAssistTest, GroupmateFallbackHasHysteresis)
+{
+    float const in = 5.0f, out = 15.0f;
+    EXPECT_TRUE(DungeonClearMath::LeaderAssistFallbackYields(4.2f, false, in, out));
+    EXPECT_FALSE(DungeonClearMath::LeaderAssistFallbackYields(5.6f, false, in, out));
+    EXPECT_TRUE(DungeonClearMath::LeaderAssistFallbackYields(5.6f, true, in, out));
+    EXPECT_TRUE(DungeonClearMath::LeaderAssistFallbackYields(15.0f, true, in, out));
+    // A real round-the-corner distance walks again.
+    EXPECT_FALSE(DungeonClearMath::LeaderAssistFallbackYields(15.1f, true, in, out));
+}
