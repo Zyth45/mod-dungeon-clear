@@ -348,6 +348,15 @@ void DungeonClearStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
         { NextAction("dungeon clear iron hall safe spot", DcRel::IronHallSafeSpot) }));
 #endif
 
+    // Road to De Other Side only: inside the Chimeric Embryo's poison circle
+    // while his waves orbit it. BOTH engines, for the Iron Hall's reason: the
+    // boss and the eggs are not attackable during the phase, so a bot can be on
+    // either engine. Inert everywhere else: the trigger's first test is the map
+    // id. See DungeonClearEmbryoWavesTrigger.
+    triggers.push_back(new TriggerNode(
+        "dungeon clear embryo waves",
+        { NextAction("dungeon clear embryo waves", DcRel::EmbryoWaves) }));
+
     // The Oculus only: the rider rung. Registered in BOTH engines — a rider never
     // reaches the combat engine (the drake seat has no CAN_ATTACK), and a member
     // mustering on foot can be on either. Inert everywhere else: the trigger's
@@ -662,6 +671,15 @@ void DungeonClearCombatStrategy::InitTriggers(std::vector<TriggerNode*>& trigger
         "dungeon clear iron hall safe spot",
         { NextAction("dungeon clear iron hall safe spot", DcRel::IronHallSafeSpot) }));
 #endif
+
+    // Road to De Other Side only: inside the Chimeric Embryo's poison circle
+    // while his waves orbit it. BOTH engines, for the Iron Hall's reason: the
+    // boss and the eggs are not attackable during the phase, so a bot can be on
+    // either engine. Inert everywhere else: the trigger's first test is the map
+    // id. See DungeonClearEmbryoWavesTrigger.
+    triggers.push_back(new TriggerNode(
+        "dungeon clear embryo waves",
+        { NextAction("dungeon clear embryo waves", DcRel::EmbryoWaves) }));
 
     // Blackrock Depths' Lyceum only, combat engine: in a fight inside the room,
     // every member but the tank stays within 15yd of the tank — how a real group

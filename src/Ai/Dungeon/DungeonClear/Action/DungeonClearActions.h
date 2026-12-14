@@ -1022,6 +1022,19 @@ public:
     bool Execute(Event event) override;
 };
 
+// ROAD TO DE OTHER SIDE ONLY, every member, both engines: while the Chimeric
+// Embryo's egg phase is up, walk inside the green circle the poison waves orbit.
+// Driven by DungeonClearEmbryoWavesTrigger; the decision is DcEmbryoWaves::Decide.
+class DungeonClearEmbryoWavesAction : public DcMovementAction
+{
+public:
+    DungeonClearEmbryoWavesAction(PlayerbotAI* botAI)
+        : DcMovementAction(botAI, "dungeon clear embryo waves")
+    {
+    }
+    bool Execute(Event event) override;
+};
+
 // BLACKROCK DEPTHS' LYCEUM ONLY, every member but the tank, combat engine: walk
 // back inside DcLyceumCloseUp::CLOSE_TO of the tank. Driven by
 // DungeonClearLyceumCloseUpTrigger; the decision is DcLyceumCloseUp::Decide.

@@ -690,6 +690,20 @@ public:
     bool IsActive() override;
 };
 
+// ROAD TO DE OTHER SIDE ONLY, both engines: active for any member of a running
+// clear while the Chimeric Embryo's poison circle is up and the member stands
+// further than DcEmbryoWaves::HOLD from its middle — and for as long as its walk
+// in is in flight. Free on every other map: the first test is the map id.
+class DungeonClearEmbryoWavesTrigger : public Trigger
+{
+public:
+    DungeonClearEmbryoWavesTrigger(PlayerbotAI* botAI)
+        : Trigger(botAI, "dungeon clear embryo waves", 1)
+    {
+    }
+    bool IsActive() override;
+};
+
 // BLACKROCK DEPTHS' LYCEUM ONLY, combat engine: active for any member of a
 // running clear but the tank, fighting inside the room, that stands more than
 // DcLyceumCloseUp::LEASH from the tank — and for as long as its walk back is in

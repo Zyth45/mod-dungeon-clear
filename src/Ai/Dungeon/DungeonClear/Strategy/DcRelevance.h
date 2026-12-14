@@ -291,6 +291,15 @@ namespace DcRel
     // never contend because the hall is a fight-in-place zone with no camp.
     // Map-partitioned from HorStayAhead (56) and the vacate (55): the hall's rows
     // carry no vacateRadius. See DungeonClearIronHallSafeSpot{Trigger,Action}.
+    // ROAD TO DE OTHER SIDE ONLY, every member, BOTH engines: inside the Chimeric
+    // Embryo's poison circle while his waves orbit it. Same band as the Iron Hall
+    // hop and for the same movers (it has to beat the follow, the regroup, the
+    // heal reposition and stock reach, any of which leaves a bot in the waves'
+    // path), a half-rung above it so the ladder carries no new tie (the two are
+    // map-partitioned anyway); below the camp owners (60). The waves are not a
+    // registered hazard, so the vacate (55) never contends.
+    // See DungeonClearEmbryoWaves{Trigger,Action}.
+    inline constexpr float EmbryoWaves            = 57.5f; // any role: inside the Embryo's circle while the waves orbit
     inline constexpr float IronHallSafeSpot       = 57.0f; // any role: off the BRD Iron Hall fire, stop to stop
     inline constexpr float HorStayAhead           = 56.0f; // any role: forward, with the party and out of his ring
     inline constexpr float HazardVacate           = 55.0f; // any role: clear an unfightable hazard's pulse

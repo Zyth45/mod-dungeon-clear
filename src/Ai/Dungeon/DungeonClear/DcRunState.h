@@ -468,6 +468,13 @@ struct DcRunState
     // LEASH, the walk runs until CLOSE_TO, not until the bot crosses LEASH again.
     uint32 lyceumCloseUpMs = 0;
 
+    // --- Road to De Other Side: the Chimeric Embryo's waves (map 937) ---------
+    //
+    // When this bot started walking inside the poison circle (0 = it is not).
+    // The latch is the hysteresis: begun past DcEmbryoWaves::HOLD, the walk runs
+    // until ARRIVE, not until the bot crosses HOLD again.
+    uint32 embryoRingMs = 0;
+
     // --- The Culling of Stratholme: the ten waves (map 595) ------------------
     //
     // ONE CLOCK AND ONE STATE ID, which is all this phase needs — and the reason

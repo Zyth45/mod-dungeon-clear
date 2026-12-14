@@ -55,6 +55,7 @@ public:
         creators["dungeon clear hor stay ahead"] = &DungeonClearActionContext::hor_stay_ahead;
         creators["dungeon clear iron hall safe spot"] = &DungeonClearActionContext::iron_hall_safe_spot;
         creators["dungeon clear lyceum close up"] = &DungeonClearActionContext::lyceum_close_up;
+        creators["dungeon clear embryo waves"] = &DungeonClearActionContext::embryo_waves;
         creators["dungeon clear oc rider"] = &DungeonClearActionContext::oc_rider;
         creators["dungeon clear kz chess"] = &DungeonClearActionContext::kz_chess;
         creators["dungeon clear razorgore orb"] = &DungeonClearActionContext::razorgore_orb;
@@ -127,6 +128,7 @@ private:
     static Action* hor_stay_ahead(PlayerbotAI* ai) { return new DungeonClearHorStayAheadAction(ai); }
     static Action* iron_hall_safe_spot(PlayerbotAI* ai) { return new DungeonClearIronHallSafeSpotAction(ai); }
     static Action* lyceum_close_up(PlayerbotAI* ai) { return new DungeonClearLyceumCloseUpAction(ai); }
+    static Action* embryo_waves(PlayerbotAI* ai) { return new DungeonClearEmbryoWavesAction(ai); }
     static Action* oc_rider(PlayerbotAI* ai) { return new DungeonClearOculusRiderAction(ai); }
     static Action* kz_chess(PlayerbotAI* ai) { return new DungeonClearKzChessAction(ai); }
     static Action* razorgore_orb(PlayerbotAI* ai) { return new DungeonClearRazorgoreOrbAction(ai); }
