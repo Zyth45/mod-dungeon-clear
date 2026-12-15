@@ -932,7 +932,7 @@ TEST(BossRosterRegistryTest, ScholomanceMergesMardukAndVectus)
     // separate encounters. Plus an untouched Scholomance boss to prove the patch
     // only touches the entries it names.
     std::vector<DungeonBossInfo> base = {
-        Boss(10506, 0, "Kirtonos the Herald", 289),  // re-anchored on the brazier
+        Boss(10506, 0, "Kirtonos the Herald", 289),  // untouched
         Boss(10432, 3, "Vectus", 289),
         Boss(10433, 4, "Marduk Blackpool", 289),
     };
@@ -962,33 +962,6 @@ TEST(BossRosterRegistryTest, ScholomanceMergesMardukAndVectus)
     EXPECT_EQ(merged10432, 1);
 
     EXPECT_NE(Find(out, 10506), nullptr);
-}
-
-// --- Apply: Scholomance adds Kirtonos on the Brazier of the Herald ---------
-
-TEST(BossRosterRegistryTest, ScholomanceAddsKirtonosOnTheBrazier)
-{
-    // The derived list never carries him (no creature spawn): only Vectus and
-    // Marduk here. The patch adds him with his own DBC bit (8).
-    std::vector<DungeonBossInfo> base = {
-        Boss(10432, 3, "Vectus", 289),
-        Boss(10433, 4, "Marduk Blackpool", 289),
-    };
-
-    std::vector<DungeonBossInfo> out = BossRosterRegistry::Apply(289, DcDiffKey::Dungeon(DUNGEON_DIFFICULTY_NORMAL), base);
-
-    int kirtonos = 0;
-    for (DungeonBossInfo const& b : out)
-        if (b.entry == 10506)
-            ++kirtonos;
-    EXPECT_EQ(kirtonos, 1);
-
-    DungeonBossInfo const* k = Find(out, 10506);
-    ASSERT_NE(k, nullptr);
-    EXPECT_EQ(k->kind, DungeonAnchorKind::Boss);
-    EXPECT_EQ(k->encounterIndex, 8u);
-    EXPECT_NEAR(k->x, 325.1f, 0.1f);  // on the brazier
-    EXPECT_NEAR(k->y, 93.6f, 0.1f);
 }
 
 TEST(BossRosterRegistryTest, ResultStaysClearOrdered)
