@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <ctime>
 #include <functional>
+#include <set>
 #include <utility>
 
 #include "Battleground.h"
@@ -75,6 +76,10 @@ namespace
     // Times a queued bot that falls out of the queue (an invite it missed, a
     // decline because it was in combat) is put back before it is dropped.
     constexpr std::uint8_t kMaxRequeues = 2;
+
+    // Draws a slot may spend on finding a Conquest of Azeroth character that
+    // can play its role, as the dungeon fill does.
+    constexpr std::uint8_t kCoaRedrawsMax = 4;
 
     std::string MakeFillId()
     {
@@ -327,6 +332,39 @@ Battleground* DcBgQueueFillJob::FindPlayersBattleground() const
     return sBattlegroundMgr->GetBattleground(ginfo.IsInvitedToBGInstanceGUID, BATTLEGROUND_TYPE_NONE);
 }
 
+// With mod-cfbg every normal join is filed in one cross-faction list instead of
+// the two faction lists, each group keeping the side it belongs to.
+std::uint32_t DcBgQueueFillJob::CountQueuedFor(std::uint8_t side) const
+{
+    BattlegroundQueue& queue =
+        sBattlegroundMgr->GetBattlegroundQueue(BattlegroundQueueTypeId(_queueTypeId));
+    std::uint32_t n = queue.GetPlayersCountInGroupsQueue(
+        BattlegroundBracketId(_bracketId), BattlegroundQueueGroupTypes(BG_QUEUE_NORMAL_ALLIANCE + side));
+    for (GroupQueueInfo const* g : queue.m_QueuedGroups[_bracketId][BG_QUEUE_CFBG])
+        if (!g->IsInvitedToBGInstanceGUID && g->teamId == TeamId(side))
+            n += static_cast<std::uint32_t>(g->Players.size());
+    return n;
+}
+
+bool DcBgQueueFillJob::PlayersMatchIsFull() const
+{
+    Battleground* const bg = FindPlayersBattleground();
+    if (!bg)
+        return false;
+
+    std::uint32_t taken = bg->GetInvitedCount(TEAM_ALLIANCE) + bg->GetInvitedCount(TEAM_HORDE);
+    BattlegroundQueueTypeId const qt = BattlegroundQueueTypeId(_queueTypeId);
+    for (Slot const& slot : _slots)
+    {
+        if (slot.stage != SlotStage::Queued && !(slot.stage == SlotStage::Queueing && slot.queueSent))
+            continue;
+        Player* const bot = ObjectAccessor::FindConnectedPlayer(slot.guid);
+        if (bot && !bot->InBattleground() && !bot->IsInvitedForBattlegroundQueueType(qt))
+            ++taken;
+    }
+    return DcBgQueueFillPlanner::OpenSeats(bg->GetMaxPlayersPerTeam(), taken) == 0;
+}
+
 void DcBgQueueFillJob::Tick(std::uint32_t diff)
 {
     if (_stage == Stage::Done)
@@ -389,16 +427,17 @@ void DcBgQueueFillJob::TickObserved()
     Player* const player = FindPlayer();
     BattlegroundQueueTypeId const qt = BattlegroundQueueTypeId(_queueTypeId);
 
-    // The queue update the join scheduled can invite the player on the spot
-    // when a running instance of this battleground has a free slot. Nothing
-    // to fill then — the player has a match.
-    if (player->IsInvitedForBattlegroundQueueType(qt) || player->InBattleground())
+    // The queue update the join scheduled can invite the player on the spot.
+    // A match that popped with a handful of players is still worth filling;
+    // only a full one is not.
+    bool const matched = player->IsInvitedForBattlegroundQueueType(qt) || player->InBattleground();
+    if (matched && PlayersMatchIsFull())
     {
-        Release("player was invited straight away (a running battleground had room)");
+        Release("player was invited straight away (to a battleground that is now full)");
         return;
     }
 
-    if (!player->InBattlegroundQueueForBattlegroundQueueType(qt))
+    if (!matched && !player->InBattlegroundQueueForBattlegroundQueueType(qt))
     {
         Release("player is not in the queue");
         return;
@@ -461,12 +500,19 @@ void DcBgQueueFillJob::TickPlanning()
     req.playerTeam = _team;
     req.seed = _seed;
 
-    BattlegroundQueue& queue =
-        sBattlegroundMgr->GetBattlegroundQueue(BattlegroundQueueTypeId(_queueTypeId));
+    // Already matched: the running instance is what needs the bots, so plan
+    // against its size and the players it holds, with no minimum left to reach.
+    Battleground* const running = FindPlayersBattleground();
+    if (running)
+    {
+        _minPerTeam = req.minPerTeam = 0;
+        _maxPerTeam = req.maxPerTeam = running->GetMaxPlayersPerTeam();
+        _toppedUp = true;
+    }
+
     for (std::uint8_t t = 0; t < DcBgQueueFillPlanner::kTeams; ++t)
     {
-        req.sides[t].humansQueued = queue.GetPlayersCountInGroupsQueue(
-            BattlegroundBracketId(_bracketId), BattlegroundQueueGroupTypes(BG_QUEUE_NORMAL_ALLIANCE + t));
+        req.sides[t].humansQueued = running ? running->GetInvitedCount(TeamId(t)) : CountQueuedFor(t);
         req.sides[t].botsInFlight =
             DcBgQueueFillManager::Instance().InFlightBots(_queueTypeId, _bracketId, t, this);
         req.sides[t].poolFree = DcPoolBots::CountFree(t == DcBgQueueFillPlanner::kTeamAlliance, nullptr);
@@ -572,10 +618,15 @@ void DcBgQueueFillJob::TickPlayer()
     // 3. The popup is up.
     if (player->IsInvitedForBattlegroundQueueType(qt))
     {
-        // Before a single bot of ours was in the queue: real players, or a
-        // running instance with room, got there first. A good outcome — the
-        // bots go home.
-        if (!AnyQueued())
+        // Before a single bot of ours was in the queue, into a match with no
+        // seat left: real players got there first. A good outcome — the bots
+        // go home.
+        //
+        // With seats left the fill goes on. A battleground whose minimum is
+        // one a side pops on our very first bot, and the queue invites the
+        // player before this tick has read that bot as queued: "none of ours
+        // is in yet" says nothing about who the player was matched with.
+        if (!AnyQueued() && PlayersMatchIsFull())
         {
             Release("player matched with other players before the fill was ready");
             return;
@@ -713,7 +764,9 @@ ObjectGuid DcBgQueueFillJob::ClaimFor(Slot& slot)
     bool const alliance = slot.plan.team == DcBgQueueFillPlanner::kTeamAlliance;
     auto const held = [this](ObjectGuid guid) { return HoldsBot(guid); };
 
-    ObjectGuid guid = DcPoolBots::ClaimPoolCharacter(alliance, slot.plan.classId, _drawState, _avoidGuids, held);
+    ObjectGuid guid;
+    if (slot.plan.classId < DcPoolBots::kFirstCoaClass)
+        guid = DcPoolBots::ClaimPoolCharacter(alliance, slot.plan.classId, _drawState, _avoidGuids, held);
     if (guid)
         return guid;
 
@@ -737,6 +790,30 @@ ObjectGuid DcBgQueueFillJob::ClaimFor(Slot& slot)
         slot.plan.fallbackSpec = alt.fallbackSpec;
         return guid;
     }
+
+    // No stock character left for the role, or none at all: the planner draws
+    // stock classes, and a Conquest of Azeroth pool may hold only its own. Any
+    // of those not known unable to play the role will do, one this side does
+    // not field yet first.
+    if (DcPoolBots::PoolHasCoaClasses(alliance))
+    {
+        std::set<std::uint8_t> used;
+        for (Slot const& other : _slots)
+            if (&other != &slot && other.guid && other.stage != SlotStage::Dropped &&
+                other.plan.team == slot.plan.team)
+                used.insert(other.plan.classId);
+        used.insert(slot.plan.classId);  // a re-draw: the class being given back
+
+        std::uint8_t classId = 0;
+        ObjectGuid const coa = DcPoolBots::ClaimCoaPoolCharacter(
+            alliance, DcDungeonQueueFillPlanner::MaskForRole(slot.plan.role), used, _drawState, _avoidGuids,
+            held, classId);
+        if (coa)
+        {
+            slot.plan.classId = classId;
+            return coa;
+        }
+    }
     return ObjectGuid::Empty;
 }
 
@@ -747,7 +824,21 @@ ObjectGuid DcBgQueueFillJob::ClaimFor(Slot& slot)
 void DcBgQueueFillJob::TickSlotClaiming(std::size_t i, std::uint32_t& loggingIn)
 {
     Slot& slot = _slots[i];
+    if (PlayersMatchIsFull())
+    {
+        FailSlot(i, "the match is full");
+        return;
+    }
+
     slot.guid = ClaimFor(slot);
+    // No healer left among the Conquest of Azeroth classes: a damage dealer is
+    // worth more to the side than an empty seat.
+    if (!slot.guid && std::string(slot.plan.role) == "heal" &&
+        DcPoolBots::PoolHasCoaClasses(slot.plan.team == DcBgQueueFillPlanner::kTeamAlliance))
+    {
+        slot.plan.role = "dps";
+        slot.guid = ClaimFor(slot);
+    }
     if (!slot.guid)
     {
         std::string const reason = std::string("no free ") + DcBgQueueFillPlanner::TeamName(slot.plan.team) +
@@ -815,6 +906,37 @@ bool DcBgQueueFillJob::TickSlotProvisioning(std::size_t i)
         if (slot.stageMs >= SetupTimeoutMs())
             FailSlot(i, "left the world before it could be provisioned");
         return false;
+    }
+
+    if (slot.plan.classId >= DcPoolBots::kFirstCoaClass)
+    {
+        if (!DcProvisionBudget::Take())
+            return true;
+
+        // Rolled with no premade template: the Conquest of Azeroth classes have
+        // none. The role comes after, from the class's own specializations.
+        DcBotProvisioning::Roll(bot, slot.plan.level, _gearQuality, _gearScoreLimit, -1);
+        std::uint8_t const mask = DcDungeonQueueFillPlanner::MaskForRole(slot.plan.role);
+        if (!DcPoolBots::SwitchCoaRole(bot, mask))
+        {
+            DcPoolBots::MarkCoaClassUnable(slot.plan.classId, mask);
+            if (std::string(slot.plan.role) == "heal")
+            {
+                if (RedrawSlot(i))
+                    return true;
+                slot.plan.role = "dps";
+                DcPoolBots::SwitchCoaRole(bot, DcDungeonQueueFillPlanner::kRoleDamage);
+            }
+            LOG_INFO("playerbots.dungeonclear.queuefill", "BGQUEUEFILL {} {} ({}) cannot switch role, fighting as {}",
+                     _id, bot->GetName(), DcBotProvisioning::ClassToken(slot.plan.classId), slot.plan.role);
+        }
+
+        LOG_DEBUG("playerbots.dungeonclear.queuefill",
+                  "BGQUEUEFILL {} provisioned {} ({} {} {}, level {}, gear <= ilvl {})", _id, bot->GetName(),
+                  DcBgQueueFillPlanner::TeamName(slot.plan.team), DcBotProvisioning::ClassToken(slot.plan.classId),
+                  slot.plan.role, bot->GetLevel(), _gearIlvl ? std::to_string(_gearIlvl) : std::string("unlimited"));
+        EnterSlotStage(slot, SlotStage::Sanitizing);
+        return true;
     }
 
     std::string pickedSpec;
@@ -916,6 +1038,14 @@ void DcBgQueueFillJob::TickSlotQueueing(std::size_t i)
 
     if (bot && bot->IsInWorld() && !slot.queueSent)
     {
+        // One bot too many does not wait in the queue: where one player a side
+        // is enough, the leftovers would pop a second battleground of their own.
+        if (PlayersMatchIsFull())
+        {
+            FailSlot(i, "the match is full");
+            return;
+        }
+
         WorldPacket* data = new WorldPacket(CMSG_BATTLEMASTER_JOIN, 8 + 4 + 4 + 1);
         *data << ObjectGuid::Empty;             // battlemaster: not checked
         *data << std::uint32_t(_bgTypeId);
@@ -1095,16 +1225,17 @@ void DcBgQueueFillJob::FailSlot(std::size_t i, std::string const& reason)
 bool DcBgQueueFillJob::RedrawSlot(std::size_t i)
 {
     Slot& slot = _slots[i];
-    if (slot.redrawn)
-        return false;
-
     ObjectGuid const old = slot.guid;
     std::uint8_t const oldClass = slot.plan.classId;
+    if (slot.redraws >= (oldClass >= DcPoolBots::kFirstCoaClass ? kCoaRedrawsMax : 1))
+        return false;
+
     slot.guid = ObjectGuid::Empty;
     ObjectGuid const guid = ClaimFor(slot);
-    if (!guid)
+    if (!guid || guid == old)
     {
         slot.guid = old;
+        slot.plan.classId = oldClass;
         return false;
     }
 
@@ -1125,7 +1256,7 @@ bool DcBgQueueFillJob::RedrawSlot(std::size_t i)
     slot.strategiesChecked = false;
     slot.invitedMs = 0;
     slot.portRetryMs = 0;
-    slot.redrawn = true;
+    ++slot.redraws;
     sRandomPlayerbotMgr.AddPlayerBot(slot.guid, 0);
     EnterSlotStage(slot, SlotStage::LoggingIn);
     return true;
@@ -1151,6 +1282,7 @@ void DcBgQueueFillJob::MaybeTopUp(Battleground* bg)
     std::uint32_t const max = bg->GetMaxPlayersPerTeam();
     if (max <= _maxPerTeam)
     {
+        _maxPerTeam = max;
         LOG_INFO("playerbots.dungeonclear.queuefill",
                  "BGQUEUEFILL {} Random rolled {} — the {}v{} pop is already full size", _id,
                  BgName(concrete), _maxPerTeam, _maxPerTeam);
