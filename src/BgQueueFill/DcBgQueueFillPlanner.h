@@ -138,6 +138,11 @@ namespace DcBgQueueFillPlanner
     // when `configured` is 0 (auto).
     std::uint32_t HealerQuota(std::uint32_t maxPerTeam, std::uint32_t configured);
 
+    // Seats still open in a running match, both sides together, with `taken`
+    // players invited to it or inside it. Both sides together because a
+    // cross-faction queue puts a bot on whichever side is short.
+    std::uint32_t OpenSeats(std::uint32_t maxPerTeam, std::uint32_t taken);
+
     // The [lo, hi] level window bots are drawn from: the player's level
     // +/- levelSpread, clamped to the bracket. A player whose own level sits
     // outside the bracket (it cannot, via the join handler) is clamped first.
