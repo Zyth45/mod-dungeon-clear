@@ -113,15 +113,18 @@ namespace
             case BATTLEGROUND_SA: return "Strand of the Ancients";
             case BATTLEGROUND_IC: return "Isle of Conquest";
             case BATTLEGROUND_RB: return "Random Battleground";
+            case DcBgQueueFillPlanner::kWinterArathiBasin:  return "Arathi Basin (winter)";
+            case DcBgQueueFillPlanner::kWinterWarsongGulch: return "Warsong Gulch (winter)";
             default:              return "battleground";
         }
     }
 
     // The map strategy AiFactory installs for a bot inside this battleground,
-    // or nullptr where there is none to check (Strand of the Ancients).
+    // or nullptr where there is none to check (Strand of the Ancients). A
+    // seasonal map is played with the strategy of the one it stands for.
     char const* MapStrategy(std::uint32_t concreteBgTypeId)
     {
-        switch (concreteBgTypeId)
+        switch (DcBgQueueFillPlanner::OriginalBattleground(concreteBgTypeId))
         {
             case BATTLEGROUND_WS: return "warsong";
             case BATTLEGROUND_AB: return "arathi";
@@ -1314,14 +1317,15 @@ void DcBgQueueFillJob::MaybeTopUp(Battleground* bg)
                 continue;
             if (std::string(slot.plan.role) == "heal")
                 ++ownHealers;
-            if (slot.stage != SlotStage::Queued)
-            {
-                ++ownPending;
+            // The queue can invite a bot before this job has read it as queued,
+            // so ask the bot first: one the match already holds is in the
+            // invited count above, and counting it here too costs its side a seat.
+            Player* const bot = slot.guid ? ObjectAccessor::FindConnectedPlayer(slot.guid) : nullptr;
+            if (bot && (bot->IsInvitedForBattlegroundQueueType(qt) ||
+                        bot->GetBattlegroundId() == bg->GetInstanceID()))
                 continue;
-            }
-            Player* const bot = ObjectAccessor::FindConnectedPlayer(slot.guid);
-            if (bot && !bot->InBattleground() && !bot->IsInvitedForBattlegroundQueueType(qt))
-                ++ownPending;  // queued; FillPlayersToBG will pull it in
+            if (slot.stage != SlotStage::Queued || (bot && !bot->InBattleground()))
+                ++ownPending;  // on its way, or queued: FillPlayersToBG will pull it in
         }
         req.sides[t].botsInFlight =
             ownPending + DcBgQueueFillManager::Instance().InFlightBots(_queueTypeId, _bracketId, t, this);

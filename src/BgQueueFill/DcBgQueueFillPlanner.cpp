@@ -89,6 +89,16 @@ namespace DcBgQueueFillPlanner
         return (maxPerTeam + kSeatsPerHealer - 1) / kSeatsPerHealer;
     }
 
+    std::uint32_t OriginalBattleground(std::uint32_t bgTypeId)
+    {
+        switch (bgTypeId)
+        {
+            case kWinterArathiBasin:  return 3;  // BATTLEGROUND_AB
+            case kWinterWarsongGulch: return 2;  // BATTLEGROUND_WS
+            default:                  return bgTypeId;
+        }
+    }
+
     std::uint32_t OpenSeats(std::uint32_t maxPerTeam, std::uint32_t taken)
     {
         std::uint32_t const seats = maxPerTeam * static_cast<std::uint32_t>(kTeams);
