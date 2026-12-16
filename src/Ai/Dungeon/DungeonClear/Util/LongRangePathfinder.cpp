@@ -384,6 +384,10 @@ LongRangePathfinder::RawResult LongRangePathfinder::BuildCoreFromMesh(
         return result;
     }
     result.corridorComplete = (corridor[npolys - 1] == endRef);
+    // A search that ran out of nodes or buffer says nothing about the mesh: that
+    // route is long, not cut.
+    result.meshCut = !result.corridorComplete && !dtStatusDetail(pathStatus, DT_OUT_OF_NODES) &&
+                     !dtStatusDetail(pathStatus, DT_BUFFER_TOO_SMALL);
 
     // Smooth the whole corridor into a polyline. Scratch reused per thread;
     // FindSmoothPath writes [0..nsmooth) before we read it back.
@@ -416,12 +420,18 @@ LongRangePathfinder::Result LongRangePathfinder::Finalize(Player* bot, RawResult
 {
     // MAP-THREAD ONLY: from here on we touch the live Player and VMAP.
     Result result;
+    result.meshCut = raw.meshCut;
     if (!raw.reachable)
     {
         // Propagate the core's verdict so Advance/the strided fallback see the
         // same failure they would have from the synchronous build.
         result.startFarFromPoly = raw.startFarFromPoly;
         result.failureReason = raw.failureReason;
+        if (bot)
+            LOG_INFO("playerbots.dungeonclear",
+                     "[DC:{}] long-range route failed from ({:.1f},{:.1f},{:.1f}): {} (mesh corridor {})",
+                     bot->GetName(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                     raw.failureReason, raw.corridorComplete ? "complete" : "cut");
         return result;
     }
     if (!bot || !bot->IsInWorld())
@@ -453,6 +463,19 @@ LongRangePathfinder::Result LongRangePathfinder::Finalize(Player* bot, RawResult
     // wall-crossing truncates to the verified prefix). cleanPts counts from
     // index 0 and includes the leading start point.
     size_t const cleanPts = LosCleanPrefixCount(bot, pts);
+    if (cleanPts < pts.size())
+    {
+        // Where the line of sight breaks, with each end's height before and after
+        // the snap to the ground: a large drop there means the point was pinned to
+        // the floor below, not that a wall is in the way.
+        size_t const i = cleanPts - 1;
+        LOG_INFO("playerbots.dungeonclear",
+                 "[DC:{}] long-range route blocked at point {}/{} (mesh corridor {}): "
+                 "({:.1f},{:.1f},{:.1f}) mesh z {:.1f} -> ({:.1f},{:.1f},{:.1f}) mesh z {:.1f}",
+                 bot->GetName(), i, pts.size() - 1, raw.corridorComplete ? "complete" : "cut",
+                 pts[i].x, pts[i].y, pts[i].z, raw.rawPts[i].z,
+                 pts[i + 1].x, pts[i + 1].y, pts[i + 1].z, raw.rawPts[i + 1].z);
+    }
     if (cleanPts < 2)
     {
         // Corridor heads straight into static geometry from the start — hand
