@@ -30,6 +30,13 @@ TEST(DcCutMeshTest, ReturnsAreSpacedOut)
     EXPECT_TRUE(DcCutMesh::DueForReturn(back + 1000, back, back + DcCutMesh::RETURN_GAP_MS));
 }
 
+TEST(DcCutMeshTest, ARunningEventOwnsTheCrossing)
+{
+    EXPECT_FALSE(DcCutMesh::EventOwnsTheCrossing(0, 100000));
+    EXPECT_TRUE(DcCutMesh::EventOwnsTheCrossing(99000, 100000));
+    EXPECT_FALSE(DcCutMesh::EventOwnsTheCrossing(100000, 100000 + DcCutMesh::HOLD_MS));
+}
+
 TEST(DcCutMeshTest, AStampOnTheIslandDoesNotHideTheOneBefore)
 {
     std::vector<Position> trail;

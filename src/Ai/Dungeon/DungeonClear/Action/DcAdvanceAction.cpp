@@ -1428,7 +1428,33 @@ bool DungeonClearAdvanceAction::TryCutMeshReturn(AdvanceState& st)
 {
     DcApproachState& appr = *st.appr;
     uint32 const now = getMSTime();
-    if (!st.path->meshCut || appr.meshCutSearched || bot->IsInCombat() || bot->IsFalling() ||
+    if (!st.path->meshCut || appr.meshCutSearched)
+        return false;
+
+    // An event crosses a cut on purpose (a drop, a lift, a portal, a wait), and so
+    // does a swim: the cut only starts counting once they are over.
+    auto const eventRan = [&](DungeonEventProgress const& progress)
+    {
+        return progress.instanceId == bot->GetInstanceId() &&
+               DcCutMesh::EventOwnsTheCrossing(progress.lastDriveMs, now);
+    };
+    if (eventRan(AI_VALUE(DungeonEventProgress&, DcKey::EventProgress)) ||
+        eventRan(AI_VALUE(DungeonEventProgress&, DcKey::ConditionalEventProgress)) ||
+        DungeonEventExecutor::IsPullOwningEventDriving(bot, context) ||
+        AI_VALUE(DungeonClearSwimState&, DcKey::SwimState).active)
+    {
+        appr.meshCutSinceMs = std::max<uint32>(now, 1);
+        return false;
+    }
+
+    // Nobody is left behind in a fight.
+    if (Group* const group = bot->GetGroup())
+        for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+            if (Player* const member = ref->GetSource();
+                member && member->GetMapId() == bot->GetMapId() && member->IsAlive() && member->IsInCombat())
+                return false;
+
+    if (bot->IsInCombat() || bot->IsFalling() ||
         bot->GetVehicle() || appr.lastRoutableMap != bot->GetMapId() ||
         !DcCutMesh::DueForReturn(appr.meshCutSinceMs, appr.meshCutReturnMs, now))
         return false;

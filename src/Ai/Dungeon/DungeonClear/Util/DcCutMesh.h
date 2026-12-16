@@ -39,6 +39,14 @@ namespace DcCutMesh
         return cutSince != 0 && now - cutSince >= HOLD_MS && (lastReturn == 0 || now - lastReturn >= RETURN_GAP_MS);
     }
 
+    // An event step (a drop, a lift, a portal, a wait) crosses the cut on purpose:
+    // one that ran this recently still owns where the party stands. `lastDrive` is
+    // the executor's stamp, 0 = never.
+    inline bool EventOwnsTheCrossing(uint32_t lastDrive, uint32_t now)
+    {
+        return lastDrive != 0 && now - lastDrive < HOLD_MS;
+    }
+
     // Remember a place a complete route was built from. A few are kept, not one:
     // on the island itself a route to the island's own boss is complete too, and
     // that stamp leads nowhere once the boss is dead.

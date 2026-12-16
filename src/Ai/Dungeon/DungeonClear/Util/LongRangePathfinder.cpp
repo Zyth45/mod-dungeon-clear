@@ -342,6 +342,9 @@ LongRangePathfinder::RawResult LongRangePathfinder::BuildCoreFromMesh(
 
     dtPolyRef startRef = INVALID_POLYREF;
     dtPolyRef endRef = INVALID_POLYREF;
+    // Both ends found on their own floor. The taller box can take the floor above
+    // or below, and a search from or to the wrong floor says nothing about a cut.
+    bool ownFloors = true;
     float startNearest[VERTEX_SIZE] = { 0, 0, 0 };
     float endNearest[VERTEX_SIZE]   = { 0, 0, 0 };
 
@@ -357,6 +360,7 @@ LongRangePathfinder::RawResult LongRangePathfinder::BuildCoreFromMesh(
             result.failureReason = "bot off navmesh (no start poly)";
             return result;
         }
+        ownFloors = false;
     }
 
     // End poly. Failure → let the strided fallback try its snap/arc tiers.
@@ -369,6 +373,7 @@ LongRangePathfinder::RawResult LongRangePathfinder::BuildCoreFromMesh(
             result.failureReason = "target off navmesh (no end poly)";
             return result;
         }
+        ownFloors = false;
     }
 
     // Full poly corridor in one call — the big node pool + buffer is what
@@ -385,8 +390,8 @@ LongRangePathfinder::RawResult LongRangePathfinder::BuildCoreFromMesh(
     }
     result.corridorComplete = (corridor[npolys - 1] == endRef);
     // A search that ran out of nodes or buffer says nothing about the mesh: that
-    // route is long, not cut.
-    result.meshCut = !result.corridorComplete && !dtStatusDetail(pathStatus, DT_OUT_OF_NODES) &&
+    // route is long, not cut. The no-go fences only cost, so they never cut it.
+    result.meshCut = ownFloors && !result.corridorComplete && !dtStatusDetail(pathStatus, DT_OUT_OF_NODES) &&
                      !dtStatusDetail(pathStatus, DT_BUFFER_TOO_SMALL);
 
     // Smooth the whole corridor into a polyline. Scratch reused per thread;
