@@ -102,7 +102,7 @@
 #endif
 
 // The release this tree ships as (the tag is v<version>).
-constexpr char const* kDungeonClearVersion = "3.5.1";
+constexpr char const* kDungeonClearVersion = "3.5.2";
 
 #if __has_include("CoaGroupTank.h") && __has_include("CoaHealEscort.h")
 #include "CoaGroupTank.h"
