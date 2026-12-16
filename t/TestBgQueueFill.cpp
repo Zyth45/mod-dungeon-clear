@@ -573,6 +573,16 @@ TEST(DcBgQueueFillSeatsTest, AMinimumOfOneStillPlansAFullMatch)
     EXPECT_EQ(std::count_if(r.slots.begin(), r.slots.end(), [](Slot const& s) { return s.startCritical; }), 1);
 }
 
+// Winter Veil swaps two maps for seasonal ones; the bots play them with the
+// original's strategy, so the fill has to look for that one.
+TEST(DcBgQueueFillSeatsTest, AWinterMapStandsForItsOriginal)
+{
+    EXPECT_EQ(OriginalBattleground(34), 3u);  // Arathi Basin
+    EXPECT_EQ(OriginalBattleground(35), 2u);  // Warsong Gulch
+    for (std::uint32_t type : {1u, 2u, 3u, 7u, 9u, 30u, 32u, 33u, 36u})
+        EXPECT_EQ(OriginalBattleground(type), type);
+}
+
 // The player was matched before the plan was made: nothing left to reach, the
 // seats the match already holds subtracted.
 TEST(DcBgQueueFillSeatsTest, ARunningMatchIsPlannedUpToItsSize)
