@@ -764,29 +764,6 @@ ObjectGuid DcBgQueueFillJob::ClaimFor(Slot& slot)
     bool const alliance = slot.plan.team == DcBgQueueFillPlanner::kTeamAlliance;
     auto const held = [this](ObjectGuid guid) { return HoldsBot(guid); };
 
-    // A Conquest of Azeroth pool: the planner draws stock classes, and the pool
-    // may hold none. Any class not known unable to play the role will do, one
-    // this side does not field yet first.
-    if (DcPoolBots::PoolHasCoaClasses(alliance))
-    {
-        std::set<std::uint8_t> used;
-        for (Slot const& other : _slots)
-            if (&other != &slot && other.guid && other.stage != SlotStage::Dropped &&
-                other.plan.team == slot.plan.team)
-                used.insert(other.plan.classId);
-        used.insert(slot.plan.classId);  // a re-draw: the class being given back
-
-        std::uint8_t classId = 0;
-        ObjectGuid const coa = DcPoolBots::ClaimCoaPoolCharacter(
-            alliance, DcDungeonQueueFillPlanner::MaskForRole(slot.plan.role), used, _drawState, _avoidGuids,
-            held, classId);
-        if (coa)
-        {
-            slot.plan.classId = classId;
-            return coa;
-        }
-    }
-
     ObjectGuid guid;
     if (slot.plan.classId < DcPoolBots::kFirstCoaClass)
         guid = DcPoolBots::ClaimPoolCharacter(alliance, slot.plan.classId, _drawState, _avoidGuids, held);
@@ -812,6 +789,30 @@ ObjectGuid DcBgQueueFillJob::ClaimFor(Slot& slot)
         slot.plan.specName = alt.specName;
         slot.plan.fallbackSpec = alt.fallbackSpec;
         return guid;
+    }
+
+    // No stock character left for the role, or none at all: the planner draws
+    // stock classes, and a Conquest of Azeroth pool may hold only its own. Any
+    // of those not known unable to play the role will do, one this side does
+    // not field yet first.
+    if (DcPoolBots::PoolHasCoaClasses(alliance))
+    {
+        std::set<std::uint8_t> used;
+        for (Slot const& other : _slots)
+            if (&other != &slot && other.guid && other.stage != SlotStage::Dropped &&
+                other.plan.team == slot.plan.team)
+                used.insert(other.plan.classId);
+        used.insert(slot.plan.classId);  // a re-draw: the class being given back
+
+        std::uint8_t classId = 0;
+        ObjectGuid const coa = DcPoolBots::ClaimCoaPoolCharacter(
+            alliance, DcDungeonQueueFillPlanner::MaskForRole(slot.plan.role), used, _drawState, _avoidGuids,
+            held, classId);
+        if (coa)
+        {
+            slot.plan.classId = classId;
+            return coa;
+        }
     }
     return ObjectGuid::Empty;
 }
