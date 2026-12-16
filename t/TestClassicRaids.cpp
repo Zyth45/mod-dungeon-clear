@@ -98,3 +98,22 @@ TEST(DcClassicRaidsTest, ZulGurubGongEventGatesArlokk)
     EXPECT_EQ(ev->steps[0].kind, EventStepKind::UseGameObject);
     EXPECT_EQ(ev->steps[0].goEntry, 180526u);
 }
+
+TEST(DcClassicRaidsTest, ScholomanceBrazierEventGatesKirtonos)
+{
+    DungeonEvent const* ev = DungeonEventRegistry::Find(289, 2);
+    ASSERT_NE(ev, nullptr);
+    EXPECT_EQ(ev->activation, EventActivation::Conditional);
+    // Repeatable keeps it pending (no not-spawned stall) until he dies.
+    EXPECT_TRUE(ev->repeatable);
+    EXPECT_EQ(ev->panelGatesBossEntry, 10506u);
+    EXPECT_FLOAT_EQ(ev->summonHoldRadius, 15.0f);
+    ASSERT_EQ(ev->steps.size(), 1u);
+    EXPECT_EQ(ev->steps[0].kind, EventStepKind::UseGameObject);
+    EXPECT_EQ(ev->steps[0].goEntry, 175564u);
+
+    // The Marduk & Vectus room pre-clear keeps its own id.
+    DungeonEvent const* room = DungeonEventRegistry::Find(289, 1);
+    ASSERT_NE(room, nullptr);
+    EXPECT_NE(room, ev);
+}

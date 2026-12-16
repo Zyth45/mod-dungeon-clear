@@ -50,6 +50,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcDoorPolicy.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcMovement.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPathWorker.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcRunWing.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcSocialQuarantine.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTargeting.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTickMemo.h"
@@ -1385,15 +1386,16 @@ void DungeonClearAdvanceAction::FillPathObs(AdvanceState& st, DungeonClearApproa
 // Go back to the last spot a complete route was built from
 // (DungeonClearMath::ShouldReturnToRoutableGround). The party follows by the
 // stranded recovery, and the next tick rebuilds from there. `why` names the
-// failure for the log.
-bool DungeonClearAdvanceAction::TryRoutableReturn(AdvanceState& st, char const* why)
+// failure for the log; `to` picks another remembered spot than the last one.
+bool DungeonClearAdvanceAction::TryRoutableReturn(AdvanceState& st, char const* why, Position const* to)
 {
     DungeonBossInfo const* next = st.next;
     DcApproachState& appr = *st.appr;
+    Position const dest = to ? *to : appr.lastRoutableFrom;
     if (!DC_ALLOW_RECOVERY_MOVES || bot->GetVehicle() ||
         !DungeonClearMath::ShouldReturnToRoutableGround(
             appr.hasRoutableFrom, appr.lastRoutableMap == bot->GetMapId(), bot->IsInCombat(),
-            bot->GetExactDist(&appr.lastRoutableFrom), DC_ROUTABLE_RETURN_MIN,
+            bot->GetExactDist(&dest), DC_ROUTABLE_RETURN_MIN,
             appr.routableReturns, DC_ROUTABLE_RETURN_LIMIT))
         return false;
 
@@ -1401,19 +1403,101 @@ bool DungeonClearAdvanceAction::TryRoutableReturn(AdvanceState& st, char const* 
              "[DC:{}] {} to {} from ({:.1f},{:.1f},{:.1f}) -> back to routable "
              "ground at ({:.1f},{:.1f},{:.1f}), {:.1f}yd (return {}/{})",
              bot->GetName(), why, next->name, bot->GetPositionX(), bot->GetPositionY(),
-             bot->GetPositionZ(), appr.lastRoutableFrom.GetPositionX(),
-             appr.lastRoutableFrom.GetPositionY(), appr.lastRoutableFrom.GetPositionZ(),
-             bot->GetExactDist(&appr.lastRoutableFrom), appr.routableReturns + 1,
+             bot->GetPositionZ(), dest.GetPositionX(),
+             dest.GetPositionY(), dest.GetPositionZ(),
+             bot->GetExactDist(&dest), appr.routableReturns + 1,
              DC_ROUTABLE_RETURN_LIMIT);
     ++appr.routableReturns;
     bot->GetMotionMaster()->Clear();
-    bot->NearTeleportTo(appr.lastRoutableFrom.GetPositionX(),
-                        appr.lastRoutableFrom.GetPositionY(),
-                        appr.lastRoutableFrom.GetPositionZ() + 0.5f, bot->GetOrientation());
+    bot->NearTeleportTo(dest.GetPositionX(),
+                        dest.GetPositionY(),
+                        dest.GetPositionZ() + 0.5f, bot->GetOrientation());
     appr.longPathExpiresMs = 0;
     *st.follower = DungeonFollowerState{};
     ClearStall(context);
     SetPhase(context, "recovering");
+    return true;
+}
+
+// The navmesh does not join the tank's ground to the objective's, and it does join
+// one of the last places that routed: go back there now. Waiting for the route to
+// fail is not enough, since the fallback tiers keep finding strides on an isolated
+// floor (DcCutMesh.h). A route that is only long, partial or screened by line of
+// sight never comes here: meshCut is the search's own verdict.
+bool DungeonClearAdvanceAction::TryCutMeshReturn(AdvanceState& st)
+{
+    DcApproachState& appr = *st.appr;
+    uint32 const now = getMSTime();
+    if (!st.path->meshCut || appr.meshCutSearched)
+        return false;
+
+    // An event crosses a cut on purpose (a drop, a lift, a portal, a wait), and so
+    // does a swim: the cut only starts counting once they are over.
+    auto const eventRan = [&](DungeonEventProgress const& progress)
+    {
+        return progress.instanceId == bot->GetInstanceId() &&
+               DcCutMesh::EventOwnsTheCrossing(progress.lastDriveMs, now);
+    };
+    if (eventRan(AI_VALUE(DungeonEventProgress&, DcKey::EventProgress)) ||
+        eventRan(AI_VALUE(DungeonEventProgress&, DcKey::ConditionalEventProgress)) ||
+        DungeonEventExecutor::IsPullOwningEventDriving(bot, context) ||
+        AI_VALUE(DungeonClearSwimState&, DcKey::SwimState).active)
+    {
+        appr.meshCutSinceMs = std::max<uint32>(now, 1);
+        return false;
+    }
+
+    // Nobody is left behind in a fight.
+    if (Group* const group = bot->GetGroup())
+        for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+            if (Player* const member = ref->GetSource();
+                member && member->GetMapId() == bot->GetMapId() && member->IsAlive() && member->IsInCombat())
+                return false;
+
+    if (bot->IsInCombat() || bot->IsFalling() ||
+        bot->GetVehicle() || appr.lastRoutableMap != bot->GetMapId() ||
+        !DcCutMesh::DueForReturn(appr.meshCutSinceMs, appr.meshCutReturnMs, now))
+        return false;
+
+    Map* const map = bot->GetMap();
+    dtNavMesh const* const mesh = map ? map->GetMapCollisionData().GetMMapData().GetNavMesh() : nullptr;
+    if (!mesh)
+        return false;
+
+    // Once per objective: the searches run on the map thread, and neither the mesh
+    // nor the remembered places change while the tank stands on the island.
+    appr.meshCutSearched = true;
+    std::string const wing = DcRunWing::FenceWing(bot);
+    auto const route = [&](Position const& from)
+    {
+        return LongRangePathfinder::BuildCoreFromMesh(mesh, map->GetId(), from.GetPositionX(), from.GetPositionY(),
+                                                      from.GetPositionZ(), st.bossX, st.bossY, st.bossZ, wing);
+    };
+    // The installed route is seconds old: the tank may have walked off the island.
+    if (!route(bot->GetPosition()).meshCut)
+    {
+        appr.meshCutSearched = false;
+        appr.meshCutSinceMs = now;
+        return false;
+    }
+
+    Position const* const to = DcCutMesh::NewestJoining(
+        appr.routableTrail, [&](Position const& from) { return route(from).corridorComplete; });
+    if (!to)
+    {
+        LOG_INFO("playerbots.dungeonclear",
+                 "[DC:{}] navmesh cut to {} from ({:.1f},{:.1f},{:.1f}) and from the last {} routable places "
+                 "-> no return",
+                 bot->GetName(), st.next->name, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                 appr.routableTrail.size());
+        return false;
+    }
+    if (!TryRoutableReturn(st, "navmesh cut", to))
+        return false;
+
+    appr.meshCutReturnMs = std::max<uint32>(now, 1);
+    appr.meshCutSinceMs = 0;
+    appr.meshCutSearched = false;
     return true;
 }
 
@@ -2623,6 +2707,9 @@ bool DungeonClearAdvanceAction::Execute(Event /*event*/)
         context->GetValue<DungeonFollowerState&>(DcKey::FollowerState)->Get();
     st.path = &path;
     st.follower = &follower;
+
+    if (TryCutMeshReturn(st))
+        return true;
 
     FillPathObs(st, obs);
     if (DungeonClearApproach::Verdict const vB = DungeonClearApproach::DecideApproach(obs);
