@@ -22,6 +22,7 @@
 #include "GameObject.h"
 #include "Group.h"
 #include "Log.h"
+#include "LootObjectStack.h"
 #include "Map.h"
 #include "ModelIgnoreFlags.h"
 #include "MotionMaster.h"
@@ -211,6 +212,27 @@ namespace
             DcMovement::StopBot(bot, DcMovement::Stop::Hold);
         return true;
     }
+
+    // Is this follower on its way to a corpse it has already picked?
+    //
+    // The loot yields below used to key on "has available loot" / "can loot" only.
+    // The first is true from about 3 to 15yd, and stock "move to loot" keeps walking
+    // toward the loot target from further out than that (its trigger is "far from
+    // current loot"). In between, the yield went false, the follow pulled the bot
+    // back, and the commit timer reset on that tick, so it never ran out: the bot
+    // swung between the two forever.
+    //
+    // Live (Road to De Other Side): a healer turned back and forth in an archway
+    // 17yd from a corpse, "follow tank" and "move to loot" taking turns, with the
+    // trigger "far from current loot" on every loot tick.
+    //
+    // Counting a reachable loot target keeps the timer running, so the bot either
+    // gets there or gives the corpse up after DC_LOOT_YIELD_TIMEOUT_MS.
+    bool HasLootTargetInProgress(AiObjectContext* context, Player* bot)
+    {
+        LootObject target = context->GetValue<LootObject>(DcKey::Stock::LootTarget)->Get();
+        return !target.guid.IsEmpty() && target.IsLootPossible(bot);
+    }
 }
 
 bool DungeonClearFollowTankAction::Execute(Event /*event*/)
@@ -318,7 +340,8 @@ bool DungeonClearFollowTankAction::Execute(Event /*event*/)
     uint32& lootYieldStart =
         context->GetValue<DcApproachState&>(DcKey::ApproachState)->Get().lootYieldStartMs;
     bool const lootYield =
-        AI_VALUE(bool, DcKey::Stock::HasAvailableLoot) || AI_VALUE(bool, DcKey::Stock::CanLoot);
+        AI_VALUE(bool, DcKey::Stock::HasAvailableLoot) || AI_VALUE(bool, DcKey::Stock::CanLoot) ||
+        HasLootTargetInProgress(context, bot);
     if (lootYield)
     {
         uint32 const now = getMSTime();
@@ -866,7 +889,8 @@ bool DungeonClearCampHoldActionBase::Execute(Event /*event*/)
         uint32& lootYieldStart =
             context->GetValue<DcApproachState&>(DcKey::ApproachState)->Get().lootYieldStartMs;
         bool const lootYield =
-            AI_VALUE(bool, DcKey::Stock::HasAvailableLoot) || AI_VALUE(bool, DcKey::Stock::CanLoot);
+            AI_VALUE(bool, DcKey::Stock::HasAvailableLoot) || AI_VALUE(bool, DcKey::Stock::CanLoot) ||
+            HasLootTargetInProgress(context, bot);
         if (lootYield)
         {
             uint32 const nowMs = getMSTime();
@@ -1058,6 +1082,7 @@ bool DungeonClearCampHoldActionBase::Execute(Event /*event*/)
             held.campHoldBest = 0.0f;
             held.campHoldClosest = 0.0f;
             held.campHoldRunaway = false;
+            held.campHoldStallSinceMs = 0;
             return false;
         }
         DcMovement::StopBot(bot, DcMovement::Stop::Soft);
@@ -1072,6 +1097,7 @@ bool DungeonClearCampHoldActionBase::Execute(Event /*event*/)
         settled.campHoldBest = 0.0f;
         settled.campHoldClosest = 0.0f;
         settled.campHoldRunaway = false;
+        settled.campHoldStallSinceMs = 0;
         // During a holding phase (the tank is tagging) OWN the tick so nothing can
         // break the hold while the pull is live. While merely camped between pulls
         // (scout phase, passive==false) YIELD so the party can rest / loot at camp
@@ -1138,6 +1164,7 @@ bool DungeonClearCampHoldActionBase::Execute(Event /*event*/)
         ownPull.campHoldBest = 0.0f;
         ownPull.campHoldClosest = 0.0f;
         ownPull.campHoldRunaway = false;
+        ownPull.campHoldStallSinceMs = 0;
     }
 
     // A RECALL THAT RUNS AWAY IS STOOD DOWN, NOT RE-ISSUED. See CampRecallRanAway:
@@ -1178,6 +1205,29 @@ bool DungeonClearCampHoldActionBase::Execute(Event /*event*/)
                      slot.GetPositionY(), slot.GetPositionZ(), camp.GetPositionX(),
                      camp.GetPositionY(), camp.GetPositionZ(),
                      static_cast<uint32>(probe.GetPathType()), pts.size(), pathLen, lowZ);
+        }
+    }
+    // A RECALL THAT GETS NOWHERE IS STOOD DOWN TOO, between pulls only. See
+    // CampRecallStalled: an unreachable slot otherwise keeps this action winning
+    // every tick over drink and eat while the tank waits on our mana. While the tank
+    // is tagging (passive) or in a scripted camp fight the hold keeps the tick: the
+    // clock restarts so a stall is only ever measured on scout ticks.
+    if (!ownPull.campHoldRunaway)
+    {
+        if (passive || scriptedCamp)
+            ownPull.campHoldStallSinceMs = 0;
+        else if (CampRecallStalled(ownPull.campHoldStallAnchor, ownPull.campHoldStallSinceMs,
+                                   toCamp, getMSTime()))
+        {
+            ownPull.campHoldRunaway = true;
+            DcMovement::StopBot(bot, DcMovement::Stop::Hold);
+            LOG_INFO("playerbots.dungeonclear",
+                     "[DC:{}] hold-at-camp: recall STALLED ({:.1f}yd from the slot for {}s) "
+                     "-> stood down between pulls, holding here | bot ({:.1f},{:.1f},{:.1f}) "
+                     "slot ({:.1f},{:.1f},{:.1f})",
+                     bot->GetName(), toCamp, DC_CAMP_RECALL_STALL_MS / 1000,
+                     bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                     slot.GetPositionX(), slot.GetPositionY(), slot.GetPositionZ());
         }
     }
     if (ownPull.campHoldRunaway)

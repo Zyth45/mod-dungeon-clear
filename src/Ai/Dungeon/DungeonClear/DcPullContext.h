@@ -165,6 +165,10 @@ struct DcPullContext
                                                  // path keeps carrying the bot away
                                                  // is visible (CampRecallRanAway).
                                                  // 0 = parked / no recall.
+    float       campHoldStallAnchor = 0.0f;      // FOLLOWER-owned: distance to the
+    uint32      campHoldStallSinceMs = 0;        // slot at the recall's last real
+                                                 // progress, and when. See
+                                                 // CampRecallStalled. 0 = fresh.
     bool        campHoldRunaway = false;         // FOLLOWER-owned: the recall ran
                                                  // away and was stood down — hold
                                                  // where we are, do not re-issue.
