@@ -122,7 +122,17 @@ namespace DcStatueBreath
                                           Ground&& ground)
     {
         std::vector<SafePoint> out;
-        for (std::size_t const i : MouthsOver(mouths, n, px, py, pz, kStopMargin))
+        std::vector<std::size_t> const over = MouthsOver(mouths, n, px, py, pz, kStopMargin);
+        // Never behind a statue that breathes on the bot: the forward ray of one
+        // statue runs into the one facing it across the stairs, and past it.
+        auto const behindAStatue = [&](float x, float y)
+        {
+            for (std::size_t const j : over)
+                if ((x - mouths[j].x) * std::cos(mouths[j].o) + (y - mouths[j].y) * std::sin(mouths[j].o) < 0.0f)
+                    return true;
+            return false;
+        };
+        for (std::size_t const i : over)
         {
             float const c = std::cos(mouths[i].o), s = std::sin(mouths[i].o);
             float const rays[3][2] = {{-s, c}, {s, -c}, {c, s}};
@@ -130,6 +140,8 @@ namespace DcStatueBreath
                 for (float d = 0.5f; d <= kReach + 2.0f * kStopMargin; d += 0.5f)
                 {
                     float const x = px + d * ray[0], y = py + d * ray[1];
+                    if (behindAStatue(x, y))
+                        break;
                     float z = pz;
                     if (!ground(x, y, pz, z))
                         continue;
