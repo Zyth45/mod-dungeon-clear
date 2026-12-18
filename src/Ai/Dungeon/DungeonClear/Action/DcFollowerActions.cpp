@@ -1083,6 +1083,7 @@ bool DungeonClearCampHoldActionBase::Execute(Event /*event*/)
             held.campHoldClosest = 0.0f;
             held.campHoldRunaway = false;
             held.campHoldStallSinceMs = 0;
+            held.campHoldStalled = false;
             return false;
         }
         DcMovement::StopBot(bot, DcMovement::Stop::Soft);
@@ -1098,6 +1099,7 @@ bool DungeonClearCampHoldActionBase::Execute(Event /*event*/)
         settled.campHoldClosest = 0.0f;
         settled.campHoldRunaway = false;
         settled.campHoldStallSinceMs = 0;
+        settled.campHoldStalled = false;
         // During a holding phase (the tank is tagging) OWN the tick so nothing can
         // break the hold while the pull is live. While merely camped between pulls
         // (scout phase, passive==false) YIELD so the party can rest / loot at camp
@@ -1165,6 +1167,7 @@ bool DungeonClearCampHoldActionBase::Execute(Event /*event*/)
         ownPull.campHoldClosest = 0.0f;
         ownPull.campHoldRunaway = false;
         ownPull.campHoldStallSinceMs = 0;
+        ownPull.campHoldStalled = false;
     }
 
     // A RECALL THAT RUNS AWAY IS STOOD DOWN, NOT RE-ISSUED. See CampRecallRanAway:
@@ -1209,26 +1212,38 @@ bool DungeonClearCampHoldActionBase::Execute(Event /*event*/)
     }
     // A RECALL THAT GETS NOWHERE IS STOOD DOWN TOO, between pulls only. See
     // CampRecallStalled: an unreachable slot otherwise keeps this action winning
-    // every tick over drink and eat while the tank waits on our mana. While the tank
-    // is tagging (passive) or in a scripted camp fight the hold keeps the tick: the
-    // clock restarts so a stall is only ever measured on scout ticks.
-    if (!ownPull.campHoldRunaway)
+    // every tick over drink and eat while the tank waits on our mana.
+    //
+    // Only a bot that is STANDING is measured: one still walking, however slowly or
+    // however far round, restarts the clock. And the stand-down lasts only while the
+    // party is camped: the moment the tank tags (passive) or a scripted camp fight
+    // starts, the latch drops and the recall is tried again, so a follower left
+    // short of its slot is walked back in before the pack arrives.
+    if (passive || scriptedCamp || bot->isMoving())
     {
+        ownPull.campHoldStallSinceMs = 0;
         if (passive || scriptedCamp)
-            ownPull.campHoldStallSinceMs = 0;
-        else if (CampRecallStalled(ownPull.campHoldStallAnchor, ownPull.campHoldStallSinceMs,
-                                   toCamp, getMSTime()))
-        {
-            ownPull.campHoldRunaway = true;
-            DcMovement::StopBot(bot, DcMovement::Stop::Hold);
-            LOG_INFO("playerbots.dungeonclear",
-                     "[DC:{}] hold-at-camp: recall STALLED ({:.1f}yd from the slot for {}s) "
-                     "-> stood down between pulls, holding here | bot ({:.1f},{:.1f},{:.1f}) "
-                     "slot ({:.1f},{:.1f},{:.1f})",
-                     bot->GetName(), toCamp, DC_CAMP_RECALL_STALL_MS / 1000,
-                     bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
-                     slot.GetPositionX(), slot.GetPositionY(), slot.GetPositionZ());
-        }
+            ownPull.campHoldStalled = false;
+    }
+    else if (!ownPull.campHoldStalled &&
+             CampRecallStalled(ownPull.campHoldStallAnchor, ownPull.campHoldStallSinceMs,
+                               toCamp, getMSTime()))
+    {
+        ownPull.campHoldStalled = true;
+        DcMovement::StopBot(bot, DcMovement::Stop::Hold);
+        LOG_INFO("playerbots.dungeonclear",
+                 "[DC:{}] hold-at-camp: recall STALLED ({:.1f}yd from the slot, standing "
+                 "for {}s) -> stood down until the next pull | bot ({:.1f},{:.1f},{:.1f}) "
+                 "slot ({:.1f},{:.1f},{:.1f})",
+                 bot->GetName(), toCamp, DC_CAMP_RECALL_STALL_MS / 1000,
+                 bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                 slot.GetPositionX(), slot.GetPositionY(), slot.GetPositionZ());
+    }
+    if (ownPull.campHoldStalled)
+    {
+        DC_PULL_TRACE("[DC:{}] hold-at-camp: recall stood down after a stall ({:.1f}yd "
+                      "out) -> yielding to rest and loot", bot->GetName(), toCamp);
+        return false;
     }
     if (ownPull.campHoldRunaway)
     {

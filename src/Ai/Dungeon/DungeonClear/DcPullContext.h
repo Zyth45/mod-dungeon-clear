@@ -169,6 +169,10 @@ struct DcPullContext
     uint32      campHoldStallSinceMs = 0;        // slot at the recall's last real
                                                  // progress, and when. See
                                                  // CampRecallStalled. 0 = fresh.
+    bool        campHoldStalled = false;         // FOLLOWER-owned: the recall got
+                                                 // nowhere between pulls and was
+                                                 // stood down; drops when the tank
+                                                 // tags or the camp moves.
     bool        campHoldRunaway = false;         // FOLLOWER-owned: the recall ran
                                                  // away and was stood down — hold
                                                  // where we are, do not re-issue.
