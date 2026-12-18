@@ -880,17 +880,24 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryBetweenPullsRest(A
     }
 
     // ROAD'S SNAKE STATUES: never wait in a statue's breath, for a straggler or for
-    // our own health. Carry on along the route instead; the box is 6yd wide across
-    // the stairs, so the next safe step is a few yards on and the wait happens
-    // there. Live: a party waited for a straggler on the second flight, then rested
-    // for the health the breath was taking, and wiped to it (see DcStatueBreath).
+    // our own health. Step to the nearest safe ground (the box is 6yd wide across the
+    // stairs, so it is a few yards up or down the flight) and wait there; do NOT let
+    // the escort ladder below launch a fresh 35yd glide with the party not ready.
+    // Live: a party waited for a straggler on the second flight, then rested for the
+    // health the breath was taking, and wiped to it (see DcStatueBreath).
     if (DcStatueBreath::IsInBreath(bot))
     {
+        std::vector<DcStatueBreath::SafePoint> const safe = DcStatueBreath::SafePoints(bot);
         if (++appr.partyNotReadyTicks == 1)
             LOG_INFO("playerbots.dungeonclear",
                      "[DC:{}] advance: party not ready, but standing in a snake statue's "
-                     "breath -> walking on to safe ground before waiting",
-                     bot->GetName());
+                     "breath -> stepping to safe ground before waiting ({} way(s) out)",
+                     bot->GetName(), safe.size());
+        for (DcStatueBreath::SafePoint const& p : safe)
+            if (DcMoveTo(bot->GetMapId(), p.x, p.y, p.z, false, false, /*normal_only=*/true))
+                return Step::ReturnTrue;
+        // No way out found or every one refused: walking on along the route is the
+        // only other way off the stairs.
         return Step::Continue;
     }
 

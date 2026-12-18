@@ -6,6 +6,7 @@
 #ifndef _PLAYERBOT_DCSTATUEBREATH_H
 #define _PLAYERBOT_DCSTATUEBREATH_H
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -13,6 +14,7 @@
 
 class Player;
 class Position;
+class Unit;
 
 // Road to De Other Side (map 937): the snake head statues on the three flights of
 // stairs up to the Chimeric Embryo breathe Venom Trap (256923) — 15% of max health
@@ -73,77 +75,132 @@ namespace DcStatueBreath
         return false;
     }
 
-    // The nearest point out of every breath (with the stop margin), searched along
-    // each mouth's sideways axis — the short way out of a box 6yd wide, which on the
-    // stairs is up or down the flight — then along its facing. Same z: the caller
-    // paths to it. False when nothing within kReach + margin clears.
-    inline bool NearestSafePoint(Mouth const* mouths, std::size_t n, float px, float py, float pz,
-                                 float& outX, float& outY)
+    // A point a bot may stop on: clear of every breath (with the stop margin) at the
+    // height of the ground there.
+    struct SafePoint
     {
-        float best = -1.0f;
+        float x, y, z, d;  // d: how far it is from where the search started
+    };
+
+    // Statues whose breath (with `margin`) contains the point: the only ones whose
+    // axes the short way out runs along.
+    inline std::vector<std::size_t> MouthsOver(Mouth const* mouths, std::size_t n, float px, float py,
+                                               float pz, float margin)
+    {
+        std::vector<std::size_t> out;
         for (std::size_t i = 0; i < n; ++i)
-        {
-            float const axes[2][2] = {{-std::sin(mouths[i].o), std::cos(mouths[i].o)},
-                                      {std::cos(mouths[i].o), std::sin(mouths[i].o)}};
-            for (auto const& ax : axes)
-                for (float d = 0.5f; d <= kReach + 2.0f * kStopMargin; d += 0.5f)
-                    for (float const sgn : {1.0f, -1.0f})
-                    {
-                        float const x = px + sgn * d * ax[0], y = py + sgn * d * ax[1];
-                        if (best >= 0.0f && d >= best)
-                            break;
-                        if (!InAnyBreath(mouths, n, x, y, pz, kStopMargin))
-                        {
-                            best = d;
-                            outX = x;
-                            outY = y;
-                        }
-                    }
-        }
-        return best >= 0.0f;
+            if (InBreath(mouths[i].x, mouths[i].y, mouths[i].z, mouths[i].o, px, py, pz, margin))
+                out.push_back(i);
+        return out;
     }
 
-    // Where a rezzer casts from when the place it stopped is in a breath: the point
-    // nearest to it that is clear of every breath and still within `range` of the
-    // body (2D, the cast's reach), searched on rings round the body from the edge of
-    // the range inwards. Points more than kMaxRise + kMaxDrop off the body's height
-    // are another flight and are skipped. False when no such point exists: the
-    // rezzer then waits on safe ground instead of casting in the breath.
-    inline bool SafeCastPoint(Mouth const* mouths, std::size_t n, float bx, float by,
-                              float cx, float cy, float cz, float range, float& outX, float& outY)
+    // Safe points from (px,py,pz), nearest first, at most one per direction tried.
+    // For each statue whose breath holds the bot it walks three ways out of the box:
+    // either way along its sideways axis (up or down the flight, the short way: the
+    // box is 6yd wide) and forward along its facing, out of the far end. Never
+    // backwards: behind the mouth is the statue itself, the wall or the drop.
+    //
+    // `ground(x, y, zHint, zOut)` gives the floor's height near zHint (false: no floor
+    // there). Each step is judged and returned at THAT height, not the bot's: on the
+    // stairs the floor a few yards on is yards higher or lower, and a point judged at
+    // the wrong height is either in another statue's breath or off the walkable floor.
+    // A floor more than kMaxDrop + kMaxRise off the bot's height is another flight
+    // and is skipped.
+    template <typename Ground>
+    std::vector<SafePoint> SafePointsFrom(Mouth const* mouths, std::size_t n, float px, float py, float pz,
+                                          Ground&& ground)
     {
-        float best = -1.0f;
+        std::vector<SafePoint> out;
+        for (std::size_t const i : MouthsOver(mouths, n, px, py, pz, kStopMargin))
+        {
+            float const c = std::cos(mouths[i].o), s = std::sin(mouths[i].o);
+            float const rays[3][2] = {{-s, c}, {s, -c}, {c, s}};
+            for (auto const& ray : rays)
+                for (float d = 0.5f; d <= kReach + 2.0f * kStopMargin; d += 0.5f)
+                {
+                    float const x = px + d * ray[0], y = py + d * ray[1];
+                    float z = pz;
+                    if (!ground(x, y, pz, z))
+                        continue;
+                    if (std::fabs(z - pz) > kMaxDrop + kMaxRise)
+                        continue;
+                    if (!InAnyBreath(mouths, n, x, y, z, kStopMargin))
+                    {
+                        out.push_back({x, y, z, d});
+                        break;
+                    }
+                }
+        }
+        std::sort(out.begin(), out.end(), [](SafePoint const& a, SafePoint const& b) { return a.d < b.d; });
+        return out;
+    }
+
+    // Where a rezzer casts from when the body lies near the statues: a point clear of
+    // every breath, within `range` of the body in 3D at the ground's height there,
+    // on the body's own flight, and (live) in sight of it. Candidates are rings round
+    // the body from the edge of the range inwards; the one nearest the rezzer wins.
+    // False when none qualifies: the rezzer then waits on safe ground rather than
+    // casting in a breath or shuttling in and out of one.
+    template <typename Ground, typename Sight>
+    bool SafeCastPoint(Mouth const* mouths, std::size_t n, float bx, float by, float cx, float cy, float cz,
+                       float range, Ground&& ground, Sight&& sight, SafePoint& out)
+    {
+        // Cheap pass first: clear at the body's height, nearest the rezzer first.
+        std::vector<SafePoint> cands;
         for (float r = range - 0.5f; r >= 1.0f; r -= 1.0f)
             for (int k = 0; k < 32; ++k)
             {
                 float const a = float(k) * 6.2831853f / 32.0f;
                 float const x = cx + r * std::cos(a), y = cy + r * std::sin(a);
-                if (InAnyBreath(mouths, n, x, y, cz, kStopMargin))
-                    continue;
-                float const d = std::hypot(x - bx, y - by);
-                if (best < 0.0f || d < best)
-                {
-                    best = d;
-                    outX = x;
-                    outY = y;
-                }
+                if (!InAnyBreath(mouths, n, x, y, cz, kStopMargin))
+                    cands.push_back({x, y, cz, std::hypot(x - bx, y - by)});
             }
-        return best >= 0.0f;
+        std::sort(cands.begin(), cands.end(), [](SafePoint const& a, SafePoint const& b) { return a.d < b.d; });
+        // Then the real tests, in that order, stopping at the first that passes.
+        for (SafePoint c : cands)
+        {
+            if (!ground(c.x, c.y, cz, c.z))
+                continue;
+            if (std::fabs(c.z - cz) > kMaxDrop + kMaxRise)
+                continue;
+            float const dx = c.x - cx, dy = c.y - cy, dz = c.z - cz;
+            if (dx * dx + dy * dy + dz * dz > range * range)
+                continue;
+            if (InAnyBreath(mouths, n, c.x, c.y, c.z, kStopMargin))
+                continue;
+            if (!sight(c.x, c.y, c.z))
+                continue;
+            out = c;
+            return true;
+        }
+        return false;
     }
+
+    // May a bot sit down to eat or drink, or stand and cast a top-off, here? Not
+    // under water (how a party drowned) and not in a statue's breath (how one wiped:
+    // a rest taken in Venom Trap never ends).
+    inline bool MayRestHere(bool underWater, bool inBreath) { return !underWater && !inBreath; }
 
     // What an out-of-combat follower standing in a breath does.
     enum class FollowerMove
     {
         None,         // not in a breath, or fighting: nothing to do here
         CloseOnTank,  // the tank is alive and on safe ground: join it
-        StepOut       // the tank is dead or in a breath itself: leave by the short way
+        StepOut       // the tank is dead, or stopped in a breath itself: leave by the short way
     };
 
-    inline FollowerMove FollowerInBreath(bool inCombat, bool inBreath, bool tankAlive, bool tankInBreath)
+    // A live tank walking through a breath is the party crossing the stairs, which is
+    // allowed: the follower keeps following (None) rather than stepping off the flight.
+    inline FollowerMove FollowerInBreath(bool inCombat, bool inBreath, bool tankAlive, bool tankInBreath,
+                                         bool tankMoving = false)
     {
         if (inCombat || !inBreath)
             return FollowerMove::None;
-        return tankAlive && !tankInBreath ? FollowerMove::CloseOnTank : FollowerMove::StepOut;
+        if (tankAlive && !tankInBreath)
+            return FollowerMove::CloseOnTank;
+        if (tankAlive && tankMoving)
+            return FollowerMove::None;
+        return FollowerMove::StepOut;
     }
 
     // What a resting or waiting bot should do where it stands.
@@ -160,16 +217,23 @@ namespace DcStatueBreath
     // search, eighteen box tests per call.
     std::vector<Mouth> const& Mouths();
 
-    // Live: is `bot` (or the point x,y,z on its map) in the breath of a statue, with
-    // the stop margin? False off map 937 at the cost of one compare.
-    bool IsInBreath(Player* bot);
-    bool IsInBreath(Player* bot, float x, float y, float z);
+    // Live: is `bot` (or the point x,y,z on its map) in a statue's breath? With the
+    // stop margin by default (where to stop); margin 0 is the box the script hits.
+    // False off map 937 at the cost of one compare.
+    bool IsInBreath(Player* bot, float margin = kStopMargin);
+    bool IsInBreath(Player* bot, float x, float y, float z, float margin = kStopMargin);
 
-    // Live: the nearest safe point from the bot (see NearestSafePoint).
-    bool NearestSafePoint(Player* bot, float& outX, float& outY);
+    // Live: safe points from the bot (or from x,y,z on its map), nearest first, at
+    // the navmesh floor's height (see SafePointsFrom).
+    std::vector<SafePoint> SafePoints(Player* bot);
+    std::vector<SafePoint> SafePoints(Player* bot, float x, float y, float z);
 
-    // Live: where to cast a resurrect on a body at (cx,cy,cz) from (see SafeCastPoint).
-    bool SafeCastPoint(Player* bot, float cx, float cy, float cz, float range, float& outX, float& outY);
+    // Live: is a body at (cx,cy,cz) near enough the statues for the rezzer to care?
+    bool NearTheStatues(Player* bot, float cx, float cy, float cz, float range);
+
+    // Live: where to cast a resurrect on `target`'s body from (see SafeCastPoint),
+    // sight to the body included.
+    bool SafeCastPoint(Player* bot, Unit* target, float range, SafePoint& out);
 }
 
 #endif

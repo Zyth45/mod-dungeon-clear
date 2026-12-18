@@ -352,6 +352,61 @@ bool DungeonClearFollowTankAction::Execute(Event /*event*/)
     // items pending, bags full) otherwise wastes 15s here AND keeps the tank's
     // IsAnyPartyMemberLooting true, stalling the whole party on it.
     DcLootPolicy::MaybeGiveUpCampedLoot(botAI, DC_LOOT_CAMP_TIMEOUT_MS, DC_LOOT_GIVEUP_TTL_MS);
+    // ROAD'S SNAKE STATUES: a follower out of combat never stays in a statue's
+    // breath. Ahead of the loot yield on purpose: a pack killed on the stairs would
+    // otherwise walk the bot onto its corpses and have it loot standing in Venom Trap,
+    // and the holds further down (the lag ring, the trail crumb) yield the tick so
+    // the bot can drink — on the stairs up to the Chimeric Embryo, a drink taken in a
+    // breath that costs 15% of max health every half second. Acts on the box the
+    // script hits (margin 0); the stop margin only chooses where to stand.
+    //  - the tank alive and on safe ground: close up on it;
+    //  - the tank walking through a breath: the party is crossing, keep following;
+    //  - the tank dead, or stopped in a breath: leave by the short way, trying each
+    //    way out in turn (nearest first, at the floor's height), never piling onto it.
+    // The trap's damage is dealt straight by the script (DealSpellDamage, no spell
+    // cast) and a player takes no threat from it, so it does not put the bot in
+    // combat: this guard keeps the tick while the hits land. See DcStatueBreath.
+    if (bot->GetMapId() == DcStatueBreath::kMapRoad && !bot->IsInCombat())
+    {
+        bool const inBreath = DcStatueBreath::IsInBreath(bot, 0.0f);
+        DcStatueBreath::FollowerMove const move = DcStatueBreath::FollowerInBreath(
+            false, inBreath, tank->IsAlive(), inBreath && DcStatueBreath::IsInBreath(tank, 0.0f),
+            tank->isMoving());
+        if (move == DcStatueBreath::FollowerMove::CloseOnTank)
+        {
+            DC_PULL_TRACE("[DC:{}] follow-tank: standing in a snake statue's breath -> "
+                          "closing on the tank instead of holding", bot->GetName());
+            followedTank = tank->GetGUID();
+            DcFollowerLifecycle::MarkFollowing(bot->GetGUID());
+            return Follow(tank, 1.5f);
+        }
+        if (move == DcStatueBreath::FollowerMove::StepOut)
+        {
+            // Already gliding out: a re-issue would only be refused as a duplicate.
+            if (bot->isMoving())
+                return true;
+            std::vector<DcStatueBreath::SafePoint> const safe = DcStatueBreath::SafePoints(bot);
+            for (DcStatueBreath::SafePoint const& p : safe)
+                if (DcMoveTo(bot->GetMapId(), p.x, p.y, p.z, false, false, /*normal_only=*/true))
+                {
+                    DC_PULL_TRACE("[DC:{}] follow-tank: standing in a snake statue's breath, the "
+                                  "tank {} -> stepping out to ({:.1f},{:.1f},{:.1f})", bot->GetName(),
+                                  tank->IsAlive() ? "is in one too" : "is dead", p.x, p.y, p.z);
+                    return true;
+                }
+            // Counted for the bench: every way out refused (or none found) leaves the
+            // follower in the breath. Process-wide, so the run's log shows how often.
+            static std::atomic<uint32> stepOutFailures{0};
+            LOG_INFO("playerbots.dungeonclear",
+                     "[DC:{}] follow-tank: snake statue step-out FAILED at ({:.1f},{:.1f},{:.1f}): {} "
+                     "-- {} so far", bot->GetName(), bot->GetPositionX(), bot->GetPositionY(),
+                     bot->GetPositionZ(),
+                     safe.empty() ? "no safe floor found within reach"
+                                  : "every way out refused by the mover (no NORMAL path)",
+                     ++stepOutFailures);
+        }
+    }
+
     uint32& lootYieldStart =
         context->GetValue<DcApproachState&>(DcKey::ApproachState)->Get().lootYieldStartMs;
     bool const lootYield =
@@ -408,52 +463,6 @@ bool DungeonClearFollowTankAction::Execute(Event /*event*/)
     // Yield, don't claim: drinking and looting on the stop still get the tick.
     if (DcIronHallHoldsFollow(bot, botAI, tank))
         return false;
-
-    // ROAD'S SNAKE STATUES: a follower out of combat never stops in a statue's
-    // breath. The holds below (the lag ring, the trail crumb) yield the tick so the
-    // bot can drink, and on the stairs up to the Chimeric Embryo that drink is taken
-    // in Venom Trap, 15% of max health every half second. Close up on the tank when
-    // it stands on safe ground (it never waits in the breath, TryBetweenPullsRest);
-    // when it is dead, or in a breath itself, leave by the short way instead of
-    // piling onto it. See DcStatueBreath.
-    if (bot->GetMapId() == DcStatueBreath::kMapRoad && !bot->IsInCombat())
-    {
-        bool const inBreath = DcStatueBreath::IsInBreath(bot);
-        DcStatueBreath::FollowerMove const move = DcStatueBreath::FollowerInBreath(
-            bot->IsInCombat(), inBreath, tank->IsAlive(), inBreath && DcStatueBreath::IsInBreath(tank));
-        if (move == DcStatueBreath::FollowerMove::CloseOnTank)
-        {
-            DC_PULL_TRACE("[DC:{}] follow-tank: standing in a snake statue's breath -> "
-                          "closing on the tank instead of holding", bot->GetName());
-            followedTank = tank->GetGUID();
-            DcFollowerLifecycle::MarkFollowing(bot->GetGUID());
-            return Follow(tank, 1.5f);
-        }
-        float sx = 0.0f, sy = 0.0f;
-        if (move == DcStatueBreath::FollowerMove::StepOut &&
-            DcStatueBreath::NearestSafePoint(bot, sx, sy))
-        {
-            DC_PULL_TRACE("[DC:{}] follow-tank: standing in a snake statue's breath, the tank "
-                          "{} -> stepping out to ({:.1f},{:.1f})", bot->GetName(),
-                          tank->IsAlive() ? "is in one too" : "is dead", sx, sy);
-            if (DcMoveTo(bot->GetMapId(), sx, sy, bot->GetPositionZ(), false, false,
-                         /*normal_only=*/true))
-                return true;
-            // Counted for the bench: a refused step-out leaves the follower on the
-            // holds below, in the breath. The count is process-wide, so the run's
-            // log shows how often it happens.
-            static std::atomic<uint32> stepOutFailures{0};
-            LOG_INFO("playerbots.dungeonclear",
-                     "[DC:{}] follow-tank: snake statue step-out to ({:.1f},{:.1f}) REFUSED "
-                     "from ({:.1f},{:.1f},{:.1f}) — {} so far", bot->GetName(), sx, sy,
-                     bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
-                     ++stepOutFailures);
-        }
-        else if (move == DcStatueBreath::FollowerMove::StepOut)
-            LOG_INFO("playerbots.dungeonclear",
-                     "[DC:{}] follow-tank: in a snake statue's breath and no safe point found",
-                     bot->GetName());
-    }
 
     // ON FOOT THROUGH THE JOUST: the lance and the horse are mod-playerbots' walk,
     // not ours. `toc mount` (64) outranks this rung but only keeps the ticks it
@@ -1078,19 +1087,23 @@ bool DungeonClearCampHoldActionBase::Execute(Event /*event*/)
     // exactly right: the TANK's camp was the authored point, the party's was not.
     // While passive, therefore, they take the ordinary tight slot pin like any other
     // held follower, which is what puts them on the coordinate.
-    // ROAD'S SNAKE STATUES: never hold on a slot in a statue's breath. Fall back to
-    // the camp itself, and when that is in the breath too, do not hold at all: the
-    // follow then walks the bot up to the tank (see DcStatueBreath).
+    // ROAD'S SNAKE STATUES: never hold on a slot in a statue's breath. Hold on the
+    // nearest safe ground from the slot instead (at the floor's height), and only when
+    // there is none do not hold at all — the follow then walks the bot to the tank.
+    // Passive phase included: handing the tick back while the tank tags would have the
+    // follower trail it to the pack (see DcStatueBreath).
     Position slot = DcPullPlanner::ComputeCampSlot(bot, camp);
     if (DcStatueBreath::IsInBreath(bot, slot.GetPositionX(), slot.GetPositionY(), slot.GetPositionZ()))
     {
-        if (DcStatueBreath::IsInBreath(bot, camp.GetPositionX(), camp.GetPositionY(), camp.GetPositionZ()))
+        std::vector<DcStatueBreath::SafePoint> const safe =
+            DcStatueBreath::SafePoints(bot, slot.GetPositionX(), slot.GetPositionY(), slot.GetPositionZ());
+        if (safe.empty())
         {
-            DC_PULL_TRACE("[DC:{}] hold-at-camp: the camp is in a snake statue's breath -> "
-                          "not holding there", bot->GetName());
+            DC_PULL_TRACE("[DC:{}] hold-at-camp: the camp slot is in a snake statue's breath "
+                          "and no safe floor is near -> not holding there", bot->GetName());
             return false;
         }
-        slot = camp;
+        slot.Relocate(safe.front().x, safe.front().y, safe.front().z);
     }
     float const toCamp = bot->GetExactDist(&slot);
     // The scripted camp FIGHT — anchored, not held. Everything below that treats
@@ -2503,7 +2516,49 @@ bool DungeonClearRezPartyAction::Execute(Event /*event*/)
                                                  rezInfo->GetMaxRange(true, bot));
 
     float const dist = bot->GetExactDist(target);
-    if (dist > castRange || !bot->IsWithinLOSInMap(target))
+
+    // ROAD'S SNAKE STATUES: never cast standing in a statue's breath, and never shuttle
+    // in and out of one. A resurrect is a stop of several seconds, and the ordinary
+    // walk-in ends wherever the body first comes into range — on the stairs, often in
+    // the breath of the next statue. With the body near the statues, the rezzer walks
+    // to a cast point chosen up front instead of to the body: clear of every breath,
+    // in 3D range of the body at the floor's real height, on the body's flight, in
+    // sight of it. With no such point it stands on safe ground and waits — it does not
+    // hand the tick back to the walk-in, which would only take it into the breath
+    // again — and the recovery timeout decides. See DcStatueBreath.
+    bool atStatueCastPoint = false;
+    if (bot->GetMapId() == DcStatueBreath::kMapRoad &&
+        DcStatueBreath::NearTheStatues(bot, target->GetPositionX(), target->GetPositionY(),
+                                       target->GetPositionZ(), castRange))
+    {
+        DcStatueBreath::SafePoint p{};
+        if (DcStatueBreath::SafeCastPoint(bot, target, castRange, p))
+        {
+            if (bot->GetExactDist(p.x, p.y, p.z) > 1.5f)
+            {
+                DC_PULL_TRACE("[DC:{}] rez party: {}'s body is by the snake statues -> casting from "
+                              "({:.1f},{:.1f},{:.1f})", bot->GetName(), target->GetName(), p.x, p.y, p.z);
+                if (!bot->isMoving())
+                    DcMovement::ClearMovementWait(bot);
+                DcMoveTo(bot->GetMapId(), p.x, p.y, p.z, /*idle*/ false, /*react*/ false,
+                         /*normal_only*/ true, /*exact_waypoint*/ false, MovementPriority::MOVEMENT_COMBAT);
+                return true;
+            }
+            atStatueCastPoint = true;  // there: cast below, the walk-in is skipped
+        }
+        else
+        {
+            DC_PULL_TRACE("[DC:{}] rez party: {}'s body is by the snake statues and no clear cast "
+                          "point is in range -> waiting on safe ground", bot->GetName(), target->GetName());
+            if (DcStatueBreath::IsInBreath(bot, 0.0f) && !bot->isMoving())
+                for (DcStatueBreath::SafePoint const& q : DcStatueBreath::SafePoints(bot))
+                    if (DcMoveTo(bot->GetMapId(), q.x, q.y, q.z, false, false, /*normal_only*/ true))
+                        break;
+            return true;
+        }
+    }
+
+    if (!atStatueCastPoint && (dist > castRange || !bot->IsWithinLOSInMap(target)))
     {
         DC_PULL_TRACE("[DC:{}] rez party: approaching {}'s body ({:.1f}yd)",
                       bot->GetName(), target->GetName(), dist);
@@ -2545,27 +2600,6 @@ bool DungeonClearRezPartyAction::Execute(Event /*event*/)
         // (DcPullActions, "Own the tick ... so stock combat chase/attack can't grab
         // the tank"). Bounded by the recovery timeout, which is what stops a rezzer
         // that genuinely cannot reach the body from spinning here forever.
-        return true;
-    }
-
-    // ROAD'S SNAKE STATUES: never cast standing in a statue's breath. A resurrect is
-    // a stop of several seconds, and the walk-in ends wherever the body first came
-    // into range — on the stairs that can be another statue's breath. Move to the
-    // nearest point in range that is clear; with none, wait on safe ground and let
-    // the recovery timeout decide. See DcStatueBreath.
-    if (bot->GetMapId() == DcStatueBreath::kMapRoad && DcStatueBreath::IsInBreath(bot))
-    {
-        float sx = 0.0f, sy = 0.0f;
-        bool const inRange = DcStatueBreath::SafeCastPoint(bot, target->GetPositionX(),
-                                                           target->GetPositionY(),
-                                                           target->GetPositionZ(), castRange, sx, sy);
-        if (!inRange && !DcStatueBreath::NearestSafePoint(bot, sx, sy))
-            return false;
-        DC_PULL_TRACE("[DC:{}] rez party: in a snake statue's breath {:.1f}yd from {}'s body "
-                      "-> {} ({:.1f},{:.1f})", bot->GetName(), dist, target->GetName(),
-                      inRange ? "casting from" : "no clear spot in range, waiting at", sx, sy);
-        DcMoveTo(bot->GetMapId(), sx, sy, bot->GetPositionZ(), /*idle*/ false, /*react*/ false,
-                 /*normal_only*/ true, /*exact_waypoint*/ false, MovementPriority::MOVEMENT_COMBAT);
         return true;
     }
 

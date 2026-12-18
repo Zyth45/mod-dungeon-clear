@@ -9,7 +9,11 @@
 #include "CreatureSpawnEntry.h"
 #include "Log.h"
 #include "ObjectMgr.h"
+#include "Map.h"
 #include "Player.h"
+#include "Ai/Dungeon/DungeonClear/Util/NavmeshSnap.h"
+
+#include <cmath>
 
 namespace DcStatueBreath
 {
@@ -34,34 +38,75 @@ namespace DcStatueBreath
         return mouths;
     }
 
-    bool IsInBreath(Player* bot, float x, float y, float z)
+    namespace
+    {
+        // The walkable floor near (x, y) at about zHint, from the navmesh. A snap that
+        // slid more than a yard sideways is another bit of floor: no floor here.
+        bool NavFloor(Map const* map, float x, float y, float zHint, float& zOut)
+        {
+            NavmeshSnap::Result const r = NavmeshSnap::Snap(map, x, y, zHint, 1.5f);
+            if (!r.ok || std::fabs(r.x - x) > 1.0f || std::fabs(r.y - y) > 1.0f)
+                return false;
+            zOut = r.z;
+            return true;
+        }
+    }
+
+    bool IsInBreath(Player* bot, float x, float y, float z, float margin)
     {
         if (!bot || bot->GetMapId() != kMapRoad)
             return false;
         std::vector<Mouth> const& m = Mouths();
-        return InAnyBreath(m.data(), m.size(), x, y, z, kStopMargin);
+        return InAnyBreath(m.data(), m.size(), x, y, z, margin);
     }
 
-    bool IsInBreath(Player* bot)
+    bool IsInBreath(Player* bot, float margin)
     {
-        return bot && IsInBreath(bot, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+        return bot && IsInBreath(bot, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), margin);
     }
 
-    bool NearestSafePoint(Player* bot, float& outX, float& outY)
+    std::vector<SafePoint> SafePoints(Player* bot, float x, float y, float z)
+    {
+        if (!bot || bot->GetMapId() != kMapRoad)
+            return {};
+        std::vector<Mouth> const& m = Mouths();
+        Map const* map = bot->GetMap();
+        return SafePointsFrom(m.data(), m.size(), x, y, z,
+                              [map](float px, float py, float zHint, float& zOut)
+                              { return NavFloor(map, px, py, zHint, zOut); });
+    }
+
+    std::vector<SafePoint> SafePoints(Player* bot)
+    {
+        if (!bot)
+            return {};
+        return SafePoints(bot, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+    }
+
+    bool NearTheStatues(Player* bot, float cx, float cy, float cz, float range)
     {
         if (!bot || bot->GetMapId() != kMapRoad)
             return false;
         std::vector<Mouth> const& m = Mouths();
-        return NearestSafePoint(m.data(), m.size(), bot->GetPositionX(), bot->GetPositionY(),
-                                bot->GetPositionZ(), outX, outY);
+        // The body is in, or within `range` of, some statue's breath.
+        return InAnyBreath(m.data(), m.size(), cx, cy, cz, kStopMargin + range);
     }
 
-    bool SafeCastPoint(Player* bot, float cx, float cy, float cz, float range, float& outX, float& outY)
+    bool SafeCastPoint(Player* bot, Unit* target, float range, SafePoint& out)
     {
-        if (!bot || bot->GetMapId() != kMapRoad)
+        if (!bot || !target || bot->GetMapId() != kMapRoad)
             return false;
         std::vector<Mouth> const& m = Mouths();
-        return SafeCastPoint(m.data(), m.size(), bot->GetPositionX(), bot->GetPositionY(), cx, cy, cz,
-                             range, outX, outY);
+        Map const* map = bot->GetMap();
+        float const cx = target->GetPositionX(), cy = target->GetPositionY(), cz = target->GetPositionZ();
+        return SafeCastPoint(
+            m.data(), m.size(), bot->GetPositionX(), bot->GetPositionY(), cx, cy, cz, range,
+            [map](float px, float py, float zHint, float& zOut) { return NavFloor(map, px, py, zHint, zOut); },
+            [map, bot, cx, cy, cz](float px, float py, float pz)
+            {
+                return map->isInLineOfSight(px, py, pz + 2.0f, cx, cy, cz + 2.0f, bot->GetPhaseMask(),
+                                            LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+            },
+            out);
     }
 }

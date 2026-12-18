@@ -7,16 +7,18 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcStatueBreath.h"
 
 #include <cmath>
+#include <cstddef>
+#include <vector>
 
 using namespace DcStatueBreath;
 
 namespace
 {
-    // Two statues of the second flight, home positions from the core's spawn rows
-    // (rev_20261103_31, moved into the heads by rev_20261105_10, one yard lower by
-    // rev_20261105_11): they face each other across the stairs.
-    constexpr float kEastX = 377.34f, kEastY = -64.94f, kEastZ = 304.31f, kEastO = 2.7055f;
-    constexpr float kWestX = 365.00f, kWestY = -59.19f, kWestZ = 304.31f, kWestO = 5.8471f;
+    // Two statues of the second flight, home positions from the core's spawn rows as
+    // they stand after rev_20261105_13 (at the mouths, facings set in game): they face
+    // each other across the stairs.
+    constexpr float kEastX = 377.34f, kEastY = -64.94f, kEastZ = 302.31f, kEastO = 2.7055f;
+    constexpr float kWestX = 365.00f, kWestY = -59.19f, kWestZ = 302.31f, kWestO = 5.8471f;
 
     // A point `ahead` yards out of the east mouth and `side` yards off its axis.
     void EastPoint(float ahead, float side, float& x, float& y)
@@ -102,13 +104,39 @@ TEST(DcStatueBreathTest, SafeGroundIsAFewStepsUpTheStairs)
 
 namespace
 {
-    // The whole second flight, three pairs (same sources as above).
+    // The first two flights, as rev_20261105_13 leaves them: pairs facing each other
+    // across the stairs, a pair every ~9.7yd up the flight.
+    Mouth const kFlight1[] = {
+        {417.06f, 53.74f, 272.15f, 5.8469f}, {430.38f, 47.53f, 272.15f, 2.7053f},
+        {413.21f, 44.79f, 277.58f, 5.8470f}, {426.04f, 38.81f, 277.58f, 2.7054f},
+        {408.69f, 35.13f, 284.91f, 5.8467f}, {421.51f, 29.15f, 284.91f, 2.7051f},
+    };
+    constexpr std::size_t kFlight1N = sizeof(kFlight1) / sizeof(kFlight1[0]);
     Mouth const kFlight2[] = {
-        {368.77f, -51.44f, 299.65f, 5.8464f}, {380.85f, -57.08f, 299.65f, 2.7048f},
-        {365.00f, -59.19f, 304.31f, 5.8471f}, {377.34f, -64.94f, 304.31f, 2.7055f},
-        {360.88f, -67.25f, 309.22f, 5.8462f}, {373.81f, -73.29f, 309.22f, 2.7046f},
+        {368.77f, -51.44f, 297.65f, 5.8464f}, {380.85f, -57.08f, 297.65f, 2.7048f},
+        {365.00f, -59.19f, 302.31f, 5.8471f}, {377.34f, -64.94f, 302.31f, 2.7055f},
+        {360.88f, -67.25f, 307.22f, 5.8462f}, {373.81f, -73.29f, 307.22f, 2.7046f},
     };
     constexpr std::size_t kFlight2N = sizeof(kFlight2) / sizeof(kFlight2[0]);
+
+    // A flat floor at the height asked for.
+    auto const kFlat = [](float, float, float zHint, float& z) { z = zHint; return true; };
+    auto const kSeeAll = [](float, float, float) { return true; };
+
+    // The first flight as a ramp: the bench's stuck follower stood on it at
+    // (421.7, 53.3, 266.7), and the floor climbs ~5.5yd per pair of statues, along
+    // the line from the first pair's mouths to the second's.
+    bool Flight1Floor(float x, float y, float, float& z)
+    {
+        float const ux = -0.395f, uy = -0.919f;  // up the flight
+        z = 266.7f + 0.557f * ((x - 421.7f) * ux + (y - 53.3f) * uy);
+        return true;
+    }
+
+    float AheadOf(Mouth const& m, float x, float y)
+    {
+        return (x - m.x) * std::cos(m.o) + (y - m.y) * std::sin(m.o);
+    }
 }
 
 TEST(DcStatueBreathTest, AFollowerJoinsALiveTankOnSafeGroundOnly)
@@ -119,29 +147,80 @@ TEST(DcStatueBreathTest, AFollowerJoinsALiveTankOnSafeGroundOnly)
     EXPECT_EQ(FollowerInBreath(false, false, true, false), M::None);
     // The tank is up and clear: join it.
     EXPECT_EQ(FollowerInBreath(false, true, true, false), M::CloseOnTank);
-    // The tank died on the stairs, or stands in a breath itself: joining it would
+    // The tank died on the stairs, or stopped in a breath itself: joining it would
     // pile the party into the breath on its body. Leave by the short way instead.
     EXPECT_EQ(FollowerInBreath(false, true, false, false), M::StepOut);
     EXPECT_EQ(FollowerInBreath(false, true, false, true), M::StepOut);
     EXPECT_EQ(FollowerInBreath(false, true, true, true), M::StepOut);
 }
 
+TEST(DcStatueBreathTest, APartyCrossingTheStairsKeepsFollowing)
+{
+    // The tank walking up through a breath is the crossing the fix allows: the
+    // follower behind it must not step off the flight.
+    EXPECT_EQ(FollowerInBreath(false, true, true, true, /*tankMoving*/ true), FollowerMove::None);
+    // A dead tank does not walk: step out.
+    EXPECT_EQ(FollowerInBreath(false, true, false, true, true), FollowerMove::StepOut);
+}
+
+TEST(DcStatueBreathTest, NoRestNoTopOffInTheBreath)
+{
+    // The review's blocker: the drink/eat triggers outrank follow-tank, so the rest
+    // itself must refuse the breath, as it refuses water.
+    EXPECT_TRUE(MayRestHere(false, false));
+    EXPECT_FALSE(MayRestHere(false, true));
+    EXPECT_FALSE(MayRestHere(true, false));
+}
+
 TEST(DcStatueBreathTest, TheShortWayOutLeavesEveryBreathOfTheFlight)
 {
-    // From the live wipe spot, the nearest point out of all six breaths.
-    float const px = 374.83f, py = -62.14f, pz = 302.3f;
-    ASSERT_TRUE(InAnyBreath(kFlight2, kFlight2N, px, py, pz, kStopMargin));
-    float sx = 0.0f, sy = 0.0f;
-    ASSERT_TRUE(NearestSafePoint(kFlight2, kFlight2N, px, py, pz, sx, sy));
-    EXPECT_FALSE(InAnyBreath(kFlight2, kFlight2N, sx, sy, pz, kStopMargin));
-    // And it is the short way, not across the far side of the flight.
-    EXPECT_LE(std::hypot(sx - px, sy - py), kReach + 2.0f * kStopMargin);
-    // A point already clear needs no step at all: the nearest candidate is close.
-    float cx = 0.0f, cy = 0.0f;
-    float const qx = 330.0f, qy = -10.0f;
-    ASSERT_FALSE(InAnyBreath(kFlight2, kFlight2N, qx, qy, pz, kStopMargin));
-    ASSERT_TRUE(NearestSafePoint(kFlight2, kFlight2N, qx, qy, pz, cx, cy));
-    EXPECT_LE(std::hypot(cx - qx, cy - qy), 0.5f + 1e-3f);
+    // From the live wipe spot, the ways out of all six breaths, nearest first.
+    float const px = 374.83f, py = -62.14f, pz = 300.3f;
+    ASSERT_TRUE(InAnyBreath(kFlight2, kFlight2N, px, py, pz, 0.0f));
+    std::vector<SafePoint> const out = SafePointsFrom(kFlight2, kFlight2N, px, py, pz, kFlat);
+    ASSERT_FALSE(out.empty());
+    for (std::size_t i = 0; i < out.size(); ++i)
+    {
+        EXPECT_FALSE(InAnyBreath(kFlight2, kFlight2N, out[i].x, out[i].y, out[i].z, kStopMargin));
+        EXPECT_LE(out[i].d, kReach + 2.0f * kStopMargin);
+        if (i)
+            EXPECT_LE(out[i - 1].d, out[i].d);
+    }
+}
+
+TEST(DcStatueBreathTest, NeverOutBehindTheStatue)
+{
+    // Two yards straight out of the east mouth: backwards is the shortest way out of
+    // the box, and it is into the statue. Every way offered is in front of it.
+    Mouth const& east = kFlight2[3];
+    float const px = east.x + 2.0f * std::cos(east.o), py = east.y + 2.0f * std::sin(east.o);
+    float const pz = east.z - 2.0f;
+    std::vector<SafePoint> const out = SafePointsFrom(kFlight2, kFlight2N, px, py, pz, kFlat);
+    ASSERT_FALSE(out.empty());
+    for (SafePoint const& p : out)
+        EXPECT_GE(AheadOf(east, p.x, p.y), 0.0f);
+}
+
+TEST(DcStatueBreathTest, TheStuckFollowerOnTheFirstFlightGetsAFloorLevelWayOut)
+{
+    // The bench's real block: (421.7, 53.3, 266.7), 1.6yd off the axis of the first
+    // flight's west mouth and 5.4yd under it, refused four times when the way out
+    // was aimed at the bot's own height on a ramp.
+    float const px = 421.7f, py = 53.3f, pz = 266.7f;
+    ASSERT_TRUE(InBreath(kFlight1[0].x, kFlight1[0].y, kFlight1[0].z, kFlight1[0].o, px, py, pz));
+    std::vector<SafePoint> const out = SafePointsFrom(kFlight1, kFlight1N, px, py, pz, Flight1Floor);
+    ASSERT_FALSE(out.empty());
+    for (SafePoint const& p : out)
+    {
+        float floor = 0.0f;
+        Flight1Floor(p.x, p.y, pz, floor);
+        EXPECT_FLOAT_EQ(p.z, floor);  // aimed at the floor, not at the bot's height
+        EXPECT_FALSE(InAnyBreath(kFlight1, kFlight1N, p.x, p.y, p.z, kStopMargin));
+        EXPECT_GE(AheadOf(kFlight1[0], p.x, p.y), 0.0f);
+    }
+    // No floor anywhere (a ledge): nothing is offered, and the caller logs the block.
+    auto const noFloor = [](float, float, float, float&) { return false; };
+    EXPECT_TRUE(SafePointsFrom(kFlight1, kFlight1N, px, py, pz, noFloor).empty());
 }
 
 TEST(DcStatueBreathTest, OffTheFlightsNothingIsHot)
@@ -149,19 +228,36 @@ TEST(DcStatueBreathTest, OffTheFlightsNothingIsHot)
     // The Embryo's floor and the stairs' foot are not in any breath.
     EXPECT_FALSE(InAnyBreath(kFlight2, kFlight2N, 480.61f, -232.17f, 173.47f, kStopMargin));
     EXPECT_FALSE(InAnyBreath(kFlight2, kFlight2N, 374.83f, -62.14f, 285.0f, kStopMargin));
+    // Not in a breath: no ways out are searched at all.
+    EXPECT_TRUE(SafePointsFrom(kFlight2, kFlight2N, 330.0f, -10.0f, 300.0f, kFlat).empty());
 }
 
 TEST(DcStatueBreathTest, ARezzerCastsFromClearGroundInRangeOrWaits)
 {
-    // A body where the party died, on the second flight; the rezzer stopped 20yd
-    // off along the stairs, which is the next pair's breath.
-    float const cx = 374.83f, cy = -62.14f, cz = 302.3f;
+    // A body where the party died, on the second flight; the rezzer coming up.
+    float const cx = 374.83f, cy = -62.14f, cz = 300.3f;
     float const bx = 369.0f, by = -55.0f;
-    float sx = 0.0f, sy = 0.0f;
-    ASSERT_TRUE(SafeCastPoint(kFlight2, kFlight2N, bx, by, cx, cy, cz, 20.0f, sx, sy));
-    EXPECT_FALSE(InAnyBreath(kFlight2, kFlight2N, sx, sy, cz, kStopMargin));
-    EXPECT_LE(std::hypot(sx - cx, sy - cy), 20.0f);
-    // A resurrect too short to reach out of the flight's breaths from the body has
-    // no clear spot: the rezzer waits on safe ground instead of casting.
-    EXPECT_FALSE(SafeCastPoint(kFlight2, kFlight2N, bx, by, cx, cy, cz, 2.0f, sx, sy));
+    SafePoint p{};
+    ASSERT_TRUE(SafeCastPoint(kFlight2, kFlight2N, bx, by, cx, cy, cz, 20.0f, kFlat, kSeeAll, p));
+    EXPECT_FALSE(InAnyBreath(kFlight2, kFlight2N, p.x, p.y, p.z, kStopMargin));
+    EXPECT_LE(std::hypot(std::hypot(p.x - cx, p.y - cy), p.z - cz), 20.0f);
+    // Too short a reach to get out of the flight's breaths: no point, it waits.
+    EXPECT_FALSE(SafeCastPoint(kFlight2, kFlight2N, bx, by, cx, cy, cz, 2.0f, kFlat, kSeeAll, p));
+    // No sight of the body from anywhere clear: no point either.
+    auto const blind = [](float, float, float) { return false; };
+    EXPECT_FALSE(SafeCastPoint(kFlight2, kFlight2N, bx, by, cx, cy, cz, 20.0f, kFlat, blind, p));
+}
+
+TEST(DcStatueBreathTest, ARezzersRangeIsCountedAtTheFloorsHeight)
+{
+    // On the ramp of the first flight a point 19yd off in 2D can be 21yd off in 3D:
+    // that one is out of a 20yd resurrect's reach and must not be chosen.
+    float const cx = 421.7f, cy = 53.3f, cz = 266.7f;
+    SafePoint p{};
+    ASSERT_TRUE(SafeCastPoint(kFlight1, kFlight1N, 440.0f, 70.0f, cx, cy, cz, 20.0f, Flight1Floor, kSeeAll, p));
+    float floor = 0.0f;
+    Flight1Floor(p.x, p.y, cz, floor);
+    EXPECT_FLOAT_EQ(p.z, floor);
+    EXPECT_LE(std::hypot(std::hypot(p.x - cx, p.y - cy), p.z - cz), 20.0f);
+    EXPECT_FALSE(InAnyBreath(kFlight1, kFlight1N, p.x, p.y, p.z, kStopMargin));
 }
