@@ -7,7 +7,9 @@
 #define _PLAYERBOT_DCSTATUEBREATH_H
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <vector>
 
 class Player;
 class Position;
@@ -38,8 +40,6 @@ namespace DcStatueBreath
     // Margin added to the box when deciding where to STOP, so a bot does not settle
     // on the rim and drift back in. Crossing is judged on the bare box.
     inline constexpr float kStopMargin = 1.5f;
-    // Statues within this range of a point are the only ones that can breathe on it.
-    inline constexpr float kScanRange = kReach + kHalfWidth + kStopMargin + 2.0f;
 
     // Pure geometry, the core's CheckTrapBreath without the sight test: is (px,py,pz)
     // in the breath of a trap at (mx,my,mz) facing `o`? `margin` widens the box on
@@ -58,6 +58,66 @@ namespace DcStatueBreath
                drop <= kMaxDrop + margin && drop >= -(kMaxRise + margin);
     }
 
+    // A statue's mouth: its trap's home position and facing.
+    struct Mouth
+    {
+        float x, y, z, o;
+    };
+
+    inline bool InAnyBreath(Mouth const* mouths, std::size_t n, float px, float py, float pz,
+                            float margin)
+    {
+        for (std::size_t i = 0; i < n; ++i)
+            if (InBreath(mouths[i].x, mouths[i].y, mouths[i].z, mouths[i].o, px, py, pz, margin))
+                return true;
+        return false;
+    }
+
+    // The nearest point out of every breath (with the stop margin), searched along
+    // each mouth's sideways axis — the short way out of a box 6yd wide, which on the
+    // stairs is up or down the flight — then along its facing. Same z: the caller
+    // paths to it. False when nothing within kReach + margin clears.
+    inline bool NearestSafePoint(Mouth const* mouths, std::size_t n, float px, float py, float pz,
+                                 float& outX, float& outY)
+    {
+        float best = -1.0f;
+        for (std::size_t i = 0; i < n; ++i)
+        {
+            float const axes[2][2] = {{-std::sin(mouths[i].o), std::cos(mouths[i].o)},
+                                      {std::cos(mouths[i].o), std::sin(mouths[i].o)}};
+            for (auto const& ax : axes)
+                for (float d = 0.5f; d <= kReach + 2.0f * kStopMargin; d += 0.5f)
+                    for (float const sgn : {1.0f, -1.0f})
+                    {
+                        float const x = px + sgn * d * ax[0], y = py + sgn * d * ax[1];
+                        if (best >= 0.0f && d >= best)
+                            break;
+                        if (!InAnyBreath(mouths, n, x, y, pz, kStopMargin))
+                        {
+                            best = d;
+                            outX = x;
+                            outY = y;
+                        }
+                    }
+        }
+        return best >= 0.0f;
+    }
+
+    // What an out-of-combat follower standing in a breath does.
+    enum class FollowerMove
+    {
+        None,         // not in a breath, or fighting: nothing to do here
+        CloseOnTank,  // the tank is alive and on safe ground: join it
+        StepOut       // the tank is dead or in a breath itself: leave by the short way
+    };
+
+    inline FollowerMove FollowerInBreath(bool inCombat, bool inBreath, bool tankAlive, bool tankInBreath)
+    {
+        if (inCombat || !inBreath)
+            return FollowerMove::None;
+        return tankAlive && !tankInBreath ? FollowerMove::CloseOnTank : FollowerMove::StepOut;
+    }
+
     // What a resting or waiting bot should do where it stands.
     enum class StopVerdict
     {
@@ -67,10 +127,18 @@ namespace DcStatueBreath
 
     inline StopVerdict StopHere(bool inBreath) { return inBreath ? StopVerdict::KeepGoing : StopVerdict::Stop; }
 
-    // Live: is `bot` (or the point x,y,z on its map) in the breath of a statue that is
-    // spawned there, with the stop margin? False off map 937 at the cost of one compare.
+    // Every statue trap spawned on map 937, from the creature spawn table, read once.
+    // The statues never move, so this is all the live state the checks need: no grid
+    // search, eighteen box tests per call.
+    std::vector<Mouth> const& Mouths();
+
+    // Live: is `bot` (or the point x,y,z on its map) in the breath of a statue, with
+    // the stop margin? False off map 937 at the cost of one compare.
     bool IsInBreath(Player* bot);
     bool IsInBreath(Player* bot, float x, float y, float z);
+
+    // Live: the nearest safe point from the bot (see NearestSafePoint).
+    bool NearestSafePoint(Player* bot, float& outX, float& outY);
 }
 
 #endif

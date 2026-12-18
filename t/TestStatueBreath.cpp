@@ -99,3 +99,54 @@ TEST(DcStatueBreathTest, SafeGroundIsAFewStepsUpTheStairs)
         EXPECT_FALSE(InBreath(kWestX, kWestY, kWestZ, kWestO, x, y, z, kStopMargin));
     }
 }
+
+namespace
+{
+    // The whole second flight, three pairs (same sources as above).
+    Mouth const kFlight2[] = {
+        {368.77f, -51.44f, 299.65f, 5.8464f}, {380.85f, -57.08f, 299.65f, 2.7048f},
+        {365.00f, -59.19f, 304.31f, 5.8471f}, {377.34f, -64.94f, 304.31f, 2.7055f},
+        {360.88f, -67.25f, 309.22f, 5.8462f}, {373.81f, -73.29f, 309.22f, 2.7046f},
+    };
+    constexpr std::size_t kFlight2N = sizeof(kFlight2) / sizeof(kFlight2[0]);
+}
+
+TEST(DcStatueBreathTest, AFollowerJoinsALiveTankOnSafeGroundOnly)
+{
+    using M = FollowerMove;
+    // Fighting, or not in a breath: the statue rule has nothing to say.
+    EXPECT_EQ(FollowerInBreath(true, true, true, false), M::None);
+    EXPECT_EQ(FollowerInBreath(false, false, true, false), M::None);
+    // The tank is up and clear: join it.
+    EXPECT_EQ(FollowerInBreath(false, true, true, false), M::CloseOnTank);
+    // The tank died on the stairs, or stands in a breath itself: joining it would
+    // pile the party into the breath on its body. Leave by the short way instead.
+    EXPECT_EQ(FollowerInBreath(false, true, false, false), M::StepOut);
+    EXPECT_EQ(FollowerInBreath(false, true, false, true), M::StepOut);
+    EXPECT_EQ(FollowerInBreath(false, true, true, true), M::StepOut);
+}
+
+TEST(DcStatueBreathTest, TheShortWayOutLeavesEveryBreathOfTheFlight)
+{
+    // From the live wipe spot, the nearest point out of all six breaths.
+    float const px = 374.83f, py = -62.14f, pz = 302.3f;
+    ASSERT_TRUE(InAnyBreath(kFlight2, kFlight2N, px, py, pz, kStopMargin));
+    float sx = 0.0f, sy = 0.0f;
+    ASSERT_TRUE(NearestSafePoint(kFlight2, kFlight2N, px, py, pz, sx, sy));
+    EXPECT_FALSE(InAnyBreath(kFlight2, kFlight2N, sx, sy, pz, kStopMargin));
+    // And it is the short way, not across the far side of the flight.
+    EXPECT_LE(std::hypot(sx - px, sy - py), kReach + 2.0f * kStopMargin);
+    // A point already clear needs no step at all: the nearest candidate is close.
+    float cx = 0.0f, cy = 0.0f;
+    float const qx = 330.0f, qy = -10.0f;
+    ASSERT_FALSE(InAnyBreath(kFlight2, kFlight2N, qx, qy, pz, kStopMargin));
+    ASSERT_TRUE(NearestSafePoint(kFlight2, kFlight2N, qx, qy, pz, cx, cy));
+    EXPECT_LE(std::hypot(cx - qx, cy - qy), 0.5f + 1e-3f);
+}
+
+TEST(DcStatueBreathTest, OffTheFlightsNothingIsHot)
+{
+    // The Embryo's floor and the stairs' foot are not in any breath.
+    EXPECT_FALSE(InAnyBreath(kFlight2, kFlight2N, 480.61f, -232.17f, 173.47f, kStopMargin));
+    EXPECT_FALSE(InAnyBreath(kFlight2, kFlight2N, 374.83f, -62.14f, 285.0f, kStopMargin));
+}

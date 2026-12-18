@@ -5,33 +5,54 @@
 
 #include "Ai/Dungeon/DungeonClear/Util/DcStatueBreath.h"
 
-#include <list>
-
-#include "Creature.h"
+#include "CreatureData.h"
+#include "CreatureSpawnEntry.h"
+#include "Log.h"
+#include "ObjectMgr.h"
 #include "Player.h"
 
 namespace DcStatueBreath
 {
+    std::vector<Mouth> const& Mouths()
+    {
+        // Function-local static: built once, thread-safe, after the world has loaded
+        // its spawns (the first caller is a bot already in the instance). The script
+        // measures from the trap's HOME position, which is its spawn row.
+        static std::vector<Mouth> const mouths = []
+        {
+            std::vector<Mouth> out;
+            for (auto const& kv : sObjectMgr->GetAllCreatureData())
+            {
+                CreatureData const& data = kv.second;
+                if (data.mapid == kMapRoad && DungeonClear::SpawnEntry(data) == kTrapEntry)
+                    out.push_back({data.posX, data.posY, data.posZ, data.orientation});
+            }
+            LOG_INFO("playerbots.dungeonclear",
+                     "[dungeon-clear] Road snake statues: {} Venom Trap mouths loaded", out.size());
+            return out;
+        }();
+        return mouths;
+    }
+
     bool IsInBreath(Player* bot, float x, float y, float z)
     {
         if (!bot || bot->GetMapId() != kMapRoad)
             return false;
-        std::list<Creature*> traps;
-        bot->GetCreatureListWithEntryInGrid(traps, kTrapEntry, kScanRange + bot->GetExactDist(x, y, z));
-        for (Creature const* trap : traps)
-        {
-            // The script measures from the trap's HOME position: the trap itself may
-            // ride an invisible carrier that tilts it, a yard or two off its spawn.
-            Position const mouth = trap->GetHomePosition();
-            if (InBreath(mouth.GetPositionX(), mouth.GetPositionY(), mouth.GetPositionZ(),
-                         mouth.GetOrientation(), x, y, z, kStopMargin))
-                return true;
-        }
-        return false;
+        std::vector<Mouth> const& m = Mouths();
+        return InAnyBreath(m.data(), m.size(), x, y, z, kStopMargin);
     }
 
     bool IsInBreath(Player* bot)
     {
         return bot && IsInBreath(bot, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+    }
+
+    bool NearestSafePoint(Player* bot, float& outX, float& outY)
+    {
+        if (!bot || bot->GetMapId() != kMapRoad)
+            return false;
+        std::vector<Mouth> const& m = Mouths();
+        return NearestSafePoint(m.data(), m.size(), bot->GetPositionX(), bot->GetPositionY(),
+                                bot->GetPositionZ(), outX, outY);
     }
 }

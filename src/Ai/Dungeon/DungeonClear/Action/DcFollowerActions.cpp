@@ -411,16 +411,34 @@ bool DungeonClearFollowTankAction::Execute(Event /*event*/)
     // ROAD'S SNAKE STATUES: a follower out of combat never stops in a statue's
     // breath. The holds below (the lag ring, the trail crumb) yield the tick so the
     // bot can drink, and on the stairs up to the Chimeric Embryo that drink is taken
-    // in Venom Trap, 15% of max health every half second. Close up on the tank
-    // instead; the tank itself never waits in the breath (TryBetweenPullsRest), so
-    // that walks the bot out. See DcStatueBreath.
-    if (!bot->IsInCombat() && tank != bot && DcStatueBreath::IsInBreath(bot))
+    // in Venom Trap, 15% of max health every half second. Close up on the tank when
+    // it stands on safe ground (it never waits in the breath, TryBetweenPullsRest);
+    // when it is dead, or in a breath itself, leave by the short way instead of
+    // piling onto it. See DcStatueBreath.
+    if (bot->GetMapId() == DcStatueBreath::kMapRoad && !bot->IsInCombat())
     {
-        DC_PULL_TRACE("[DC:{}] follow-tank: standing in a snake statue's breath -> "
-                      "closing on the tank instead of holding", bot->GetName());
-        followedTank = tank->GetGUID();
-        DcFollowerLifecycle::MarkFollowing(bot->GetGUID());
-        return Follow(tank, 1.5f);
+        bool const inBreath = DcStatueBreath::IsInBreath(bot);
+        DcStatueBreath::FollowerMove const move = DcStatueBreath::FollowerInBreath(
+            bot->IsInCombat(), inBreath, tank->IsAlive(), inBreath && DcStatueBreath::IsInBreath(tank));
+        if (move == DcStatueBreath::FollowerMove::CloseOnTank)
+        {
+            DC_PULL_TRACE("[DC:{}] follow-tank: standing in a snake statue's breath -> "
+                          "closing on the tank instead of holding", bot->GetName());
+            followedTank = tank->GetGUID();
+            DcFollowerLifecycle::MarkFollowing(bot->GetGUID());
+            return Follow(tank, 1.5f);
+        }
+        float sx = 0.0f, sy = 0.0f;
+        if (move == DcStatueBreath::FollowerMove::StepOut &&
+            DcStatueBreath::NearestSafePoint(bot, sx, sy))
+        {
+            DC_PULL_TRACE("[DC:{}] follow-tank: standing in a snake statue's breath, the tank "
+                          "{} -> stepping out to ({:.1f},{:.1f})", bot->GetName(),
+                          tank->IsAlive() ? "is in one too" : "is dead", sx, sy);
+            if (DcMoveTo(bot->GetMapId(), sx, sy, bot->GetPositionZ(), false, false,
+                         /*normal_only=*/true))
+                return true;
+        }
     }
 
     // ON FOOT THROUGH THE JOUST: the lance and the horse are mod-playerbots' walk,
