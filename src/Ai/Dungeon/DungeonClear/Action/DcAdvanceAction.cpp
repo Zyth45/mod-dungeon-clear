@@ -5,6 +5,7 @@
 
 #include "DungeonClearActions.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcStatueBreath.h"
 
 #include <algorithm>
 #include <cmath>
@@ -875,6 +876,21 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryBetweenPullsRest(A
     if (IsBetweenPullsReady(bot, context))
     {
         appr.partyNotReadyTicks = 0;
+        return Step::Continue;
+    }
+
+    // ROAD'S SNAKE STATUES: never wait in a statue's breath, for a straggler or for
+    // our own health. Carry on along the route instead; the box is 6yd wide across
+    // the stairs, so the next safe step is a few yards on and the wait happens
+    // there. Live: a party waited for a straggler on the second flight, then rested
+    // for the health the breath was taking, and wiped to it (see DcStatueBreath).
+    if (DcStatueBreath::IsInBreath(bot))
+    {
+        if (++appr.partyNotReadyTicks == 1)
+            LOG_INFO("playerbots.dungeonclear",
+                     "[DC:{}] advance: party not ready, but standing in a snake statue's "
+                     "breath -> walking on to safe ground before waiting",
+                     bot->GetName());
         return Step::Continue;
     }
 

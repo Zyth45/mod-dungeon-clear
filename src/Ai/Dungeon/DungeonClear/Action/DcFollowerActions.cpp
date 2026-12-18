@@ -19,6 +19,7 @@
 #include "Creature.h"
 #include "DBCStores.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcFormation.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcStatueBreath.h"
 #include "GameObject.h"
 #include "Group.h"
 #include "Log.h"
@@ -406,6 +407,21 @@ bool DungeonClearFollowTankAction::Execute(Event /*event*/)
     // Yield, don't claim: drinking and looting on the stop still get the tick.
     if (DcIronHallHoldsFollow(bot, botAI, tank))
         return false;
+
+    // ROAD'S SNAKE STATUES: a follower out of combat never stops in a statue's
+    // breath. The holds below (the lag ring, the trail crumb) yield the tick so the
+    // bot can drink, and on the stairs up to the Chimeric Embryo that drink is taken
+    // in Venom Trap, 15% of max health every half second. Close up on the tank
+    // instead; the tank itself never waits in the breath (TryBetweenPullsRest), so
+    // that walks the bot out. See DcStatueBreath.
+    if (!bot->IsInCombat() && tank != bot && DcStatueBreath::IsInBreath(bot))
+    {
+        DC_PULL_TRACE("[DC:{}] follow-tank: standing in a snake statue's breath -> "
+                      "closing on the tank instead of holding", bot->GetName());
+        followedTank = tank->GetGUID();
+        DcFollowerLifecycle::MarkFollowing(bot->GetGUID());
+        return Follow(tank, 1.5f);
+    }
 
     // ON FOOT THROUGH THE JOUST: the lance and the horse are mod-playerbots' walk,
     // not ours. `toc mount` (64) outranks this rung but only keeps the ticks it
@@ -1030,7 +1046,20 @@ bool DungeonClearCampHoldActionBase::Execute(Event /*event*/)
     // exactly right: the TANK's camp was the authored point, the party's was not.
     // While passive, therefore, they take the ordinary tight slot pin like any other
     // held follower, which is what puts them on the coordinate.
-    Position const slot = DcPullPlanner::ComputeCampSlot(bot, camp);
+    // ROAD'S SNAKE STATUES: never hold on a slot in a statue's breath. Fall back to
+    // the camp itself, and when that is in the breath too, do not hold at all: the
+    // follow then walks the bot up to the tank (see DcStatueBreath).
+    Position slot = DcPullPlanner::ComputeCampSlot(bot, camp);
+    if (DcStatueBreath::IsInBreath(bot, slot.GetPositionX(), slot.GetPositionY(), slot.GetPositionZ()))
+    {
+        if (DcStatueBreath::IsInBreath(bot, camp.GetPositionX(), camp.GetPositionY(), camp.GetPositionZ()))
+        {
+            DC_PULL_TRACE("[DC:{}] hold-at-camp: the camp is in a snake statue's breath -> "
+                          "not holding there", bot->GetName());
+            return false;
+        }
+        slot = camp;
+    }
     float const toCamp = bot->GetExactDist(&slot);
     // The scripted camp FIGHT — anchored, not held. Everything below that treats
     // "inside the radius" as "settled and waiting" is wrong here, because the bot is
