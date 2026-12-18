@@ -261,3 +261,18 @@ TEST(DcStatueBreathTest, ARezzersRangeIsCountedAtTheFloorsHeight)
     EXPECT_LE(std::hypot(std::hypot(p.x - cx, p.y - cy), p.z - cz), 20.0f);
     EXPECT_FALSE(InAnyBreath(kFlight1, kFlight1N, p.x, p.y, p.z, kStopMargin));
 }
+
+TEST(DcStatueBreathTest, NoLootingInTheBreathNorOfACorpseInIt)
+{
+    using V = LootVerdict;
+    // Neither in a breath: loot as before.
+    EXPECT_EQ(LootHere(false, false), V::Take);
+    // A pack killed on the stairs: its corpse lies in the breath, its loot is given up.
+    EXPECT_EQ(LootHere(false, true), V::Abandon);
+    EXPECT_EQ(LootHere(true, true), V::Abandon);
+    // The bot stands in a breath beside a corpse that is clear: not from here, later.
+    EXPECT_EQ(LootHere(true, false), V::SkipForNow);
+    // The live corpse spot of the wipe is in the breath; a step up the flight is not.
+    EXPECT_TRUE(InAnyBreath(kFlight2, kFlight2N, 374.83f, -62.14f, 300.3f, 0.0f));
+    EXPECT_FALSE(InAnyBreath(kFlight2, kFlight2N, 330.0f, -10.0f, 300.3f, 0.0f));
+}

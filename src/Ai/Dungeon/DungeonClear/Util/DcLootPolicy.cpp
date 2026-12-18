@@ -4,6 +4,7 @@
  */
 
 #include "DcLootPolicy.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcStatueBreath.h"
 
 #include "DcEncounterChests.h"
 #include "Ai/Dungeon/DungeonClear/Data/DungeonBossInfo.h"
@@ -299,6 +300,42 @@ bool DcLootPolicy::MaybeSkipUnworthyLoot(PlayerbotAI* botAI)
     }
     return skippedAny;
 }
+bool DcLootPolicy::SkipLootInStatueBreath(PlayerbotAI* botAI, uint32 ttlMs)
+{
+    Player* bot = botAI ? botAI->GetBot() : nullptr;
+    if (!bot || bot->GetMapId() != DcStatueBreath::kMapRoad)
+        return false;
+    AiObjectContext* ctx = botAI->GetAiObjectContext();
+    bool const botIn = DcStatueBreath::IsInBreath(bot, 0.0f);
+    bool skippedAny = false;
+    constexpr int kMaxDrain = 32;
+    for (int i = 0; i < kMaxDrain; ++i)
+    {
+        LootObject const target = NextLootCandidate(ctx);
+        if (target.guid.IsEmpty())
+            break;
+        WorldObject* obj = botAI->GetCreature(target.guid);
+        if (!obj)
+            obj = botAI->GetGameObject(target.guid);
+        if (!obj)
+            break;  // unresolvable: not ours to judge
+        bool const corpseIn =
+            DcStatueBreath::IsInBreath(bot, obj->GetPositionX(), obj->GetPositionY(), obj->GetPositionZ(), 0.0f);
+        DcStatueBreath::LootVerdict const v = DcStatueBreath::LootHere(botIn, corpseIn);
+        if (v == DcStatueBreath::LootVerdict::Take)
+            break;
+        LOG_INFO("playerbots.dungeonclear",
+                 "[DC:{}] loot: {} ({:.1f},{:.1f},{:.1f}) -> {}", bot->GetName(),
+                 corpseIn ? "corpse lies in a snake statue's breath at" : "standing in a snake statue's breath, corpse at",
+                 obj->GetPositionX(), obj->GetPositionY(), obj->GetPositionZ(),
+                 v == DcStatueBreath::LootVerdict::Abandon ? "loot given up" : "skipped until clear of it");
+        GiveUpCurrentLoot(botAI, v == DcStatueBreath::LootVerdict::Abandon ? LOOT_SKIP_STICKY : ttlMs);
+        StripSkippedLoot(botAI);
+        skippedAny = true;
+    }
+    return skippedAny;
+}
+
 bool DcLootPolicy::CorpseHasTakeableLoot(Player* bot, Creature* creature, uint32 minQuality)
 {
     if (!bot || !creature)

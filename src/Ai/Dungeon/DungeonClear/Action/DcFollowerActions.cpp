@@ -352,6 +352,8 @@ bool DungeonClearFollowTankAction::Execute(Event /*event*/)
     // items pending, bags full) otherwise wastes 15s here AND keeps the tank's
     // IsAnyPartyMemberLooting true, stalling the whole party on it.
     DcLootPolicy::MaybeGiveUpCampedLoot(botAI, DC_LOOT_CAMP_TIMEOUT_MS, DC_LOOT_GIVEUP_TTL_MS);
+    // Road's snake statues: no looting in, or of a corpse in, a statue's breath.
+    DcLootPolicy::SkipLootInStatueBreath(botAI, DC_LOOT_GIVEUP_TTL_MS);
     // ROAD'S SNAKE STATUES: a follower out of combat never stays in a statue's
     // breath. Ahead of the loot yield on purpose: a pack killed on the stairs would
     // otherwise walk the bot onto its corpses and have it loot standing in Venom Trap,

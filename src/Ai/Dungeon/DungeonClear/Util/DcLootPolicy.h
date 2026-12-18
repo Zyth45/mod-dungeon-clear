@@ -136,6 +136,14 @@ public:
     // for anything it cannot positively classify.
     static bool CorpseHasTakeableLoot(Player* bot, Creature* creature, uint32 minQuality);
 
+    // Road's snake statues (map 937): never loot standing in a statue's breath, nor a
+    // corpse lying in one. A corpse in a breath is given up for the run (sticky);
+    // one the bot merely stands in a breath beside is skipped for `ttlMs` so it can
+    // be looted from clear ground later. Drains every such candidate this tick, as
+    // MaybeSkipUnworthyLoot does. Returns true when it skipped anything. See
+    // DcStatueBreath::LootHere.
+    static bool SkipLootInStatueBreath(PlayerbotAI* botAI, uint32 ttlMs);
+
     // Group loot from the run's last kills that the party has not dealt with
     // yet, as a short human reason ("" = nothing pending). Two things count:
     //   - an open group-loot roll in `driver`'s group (a boss item, or an

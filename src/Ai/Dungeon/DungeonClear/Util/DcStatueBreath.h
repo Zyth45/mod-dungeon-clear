@@ -181,6 +181,24 @@ namespace DcStatueBreath
     // a rest taken in Venom Trap never ends).
     inline bool MayRestHere(bool underWater, bool inBreath) { return !underWater && !inBreath; }
 
+    // Loot by the statues. Looting is a stop, and a pack killed on the stairs drops
+    // its corpses in the breath: walking onto one and opening it is the rest the
+    // party wiped to, by another name.
+    enum class LootVerdict
+    {
+        Take,       // neither the bot nor the corpse is in a breath: loot as usual
+        SkipForNow, // the bot stands in a breath, the corpse does not: not from here,
+                    // the corpse is left for when the bot is clear (timed skip)
+        Abandon     // the corpse lies in a breath: its loot is given up for the run
+    };
+
+    inline LootVerdict LootHere(bool botInBreath, bool corpseInBreath)
+    {
+        if (corpseInBreath)
+            return LootVerdict::Abandon;
+        return botInBreath ? LootVerdict::SkipForNow : LootVerdict::Take;
+    }
+
     // What an out-of-combat follower standing in a breath does.
     enum class FollowerMove
     {

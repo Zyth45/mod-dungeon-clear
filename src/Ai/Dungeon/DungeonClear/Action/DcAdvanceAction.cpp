@@ -802,6 +802,9 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryLootYield(AdvanceS
     // walk to it, so it never arms the yield at all — the event-driven analogue
     // of the camp/timeout cutoffs below, which only fire after a wasted walk.
     DcLootPolicy::MaybeSkipUnworthyLoot(botAI);
+    // Road's snake statues: the tank neither loots in a statue's breath nor walks
+    // to a corpse lying in one (DcStatueBreath::LootHere).
+    DcLootPolicy::SkipLootInStatueBreath(botAI, DC_LOOT_GIVEUP_TTL_MS);
     // Fast-skip a corpse we've been camped on too long (un-lootable) before it
     // can burn the full yield timeout below; followers do the same in their
     // follow-tank yield, which is what actually shortens IsAnyPartyMemberLooting.
