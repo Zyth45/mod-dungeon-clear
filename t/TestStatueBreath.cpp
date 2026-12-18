@@ -276,3 +276,47 @@ TEST(DcStatueBreathTest, NoLootingInTheBreathNorOfACorpseInIt)
     EXPECT_TRUE(InAnyBreath(kFlight2, kFlight2N, 374.83f, -62.14f, 300.3f, 0.0f));
     EXPECT_FALSE(InAnyBreath(kFlight2, kFlight2N, 330.0f, -10.0f, 300.3f, 0.0f));
 }
+
+TEST(DcStatueBreathTest, TheTankNeverHoldsInTheBreath)
+{
+    using T = TankInBreath;
+    // A move already in flight (its step out, or an escort leg) is left to run: not
+    // re-aimed every tick, and no fresh glide launched on top of it.
+    EXPECT_EQ(TankStep(/*moving*/ true, /*accepted*/ false), T::KeepGoing);
+    // Standing in the breath with a way out accepted: it waits on arrival.
+    EXPECT_EQ(TankStep(false, true), T::WaitThere);
+    // Standing with no way off at all: walking on is the only other way off the stairs.
+    EXPECT_EQ(TankStep(false, false), T::WalkOn);
+}
+
+TEST(DcStatueBreathTest, TheRezzerWalksToItsCastPointCastsThereOrWaits)
+{
+    using R = RezByStatues;
+    EXPECT_EQ(RezStep(true, 12.0f), R::WalkToPoint);
+    EXPECT_EQ(RezStep(true, 1.0f), R::Cast);
+    // No clear point in range: wait clear of the breath, never the old walk-in.
+    EXPECT_EQ(RezStep(false, 0.0f), R::WaitSafe);
+}
+
+TEST(DcStatueBreathTest, ACampSlotInTheBreathMovesToSafeFloor)
+{
+    using C = CampSlot;
+    EXPECT_EQ(CampSlotChoice(false, false), C::Slot);
+    EXPECT_EQ(CampSlotChoice(true, true), C::SafePoint);
+    EXPECT_EQ(CampSlotChoice(true, false), C::NoHold);
+}
+
+TEST(DcStatueBreathTest, TheFlightAboveIsNotTheSameFloor)
+{
+    // The first flight climbs 5.4yd over the 9.7yd between two pairs: same floor.
+    EXPECT_TRUE(SameFloor(266.7f, 272.1f, 9.7f));
+    // 6yd up at 2yd off is the flight above (or a ledge), not a step along this one.
+    EXPECT_FALSE(SameFloor(266.7f, 272.7f, 2.0f));
+    // A ramp floor offered as a way out never fails the test it was built for.
+    float const px = 421.7f, py = 53.3f, pz = 266.7f;
+    // A floor that jumps 7yd up a yard off (the next flight over the bot's head) is
+    // never offered as a way out.
+    auto const upstairs = [](float, float, float zHint, float& z) { z = zHint + 7.0f; return true; };
+    for (SafePoint const& p : SafePointsFrom(kFlight1, kFlight1N, px, py, pz, upstairs))
+        EXPECT_TRUE(SameFloor(pz, p.z, p.d));
+}

@@ -75,6 +75,17 @@ namespace DcStatueBreath
         return false;
     }
 
+    // Is a floor at height z, `dist` yards (2D) from a point at height z0, the same
+    // walkable floor as that point's — the same flight of stairs — rather than the
+    // flight above or below? The stairs climb ~0.56yd per yard (5.4yd over the 9.7yd
+    // between two pairs of statues on the first flight); anything steeper than 0.75,
+    // with a yard of slack, is another floor, which only a long detour reaches.
+    inline constexpr float kMaxFloorSlope = 0.75f;
+    inline bool SameFloor(float z0, float z, float dist)
+    {
+        return std::fabs(z - z0) <= 1.0f + kMaxFloorSlope * dist;
+    }
+
     // A point a bot may stop on: clear of every breath (with the stop margin) at the
     // height of the ground there.
     struct SafePoint
@@ -104,8 +115,8 @@ namespace DcStatueBreath
     // there). Each step is judged and returned at THAT height, not the bot's: on the
     // stairs the floor a few yards on is yards higher or lower, and a point judged at
     // the wrong height is either in another statue's breath or off the walkable floor.
-    // A floor more than kMaxDrop + kMaxRise off the bot's height is another flight
-    // and is skipped.
+    // A floor steeper off the bot's height than the stairs climb is another flight
+    // and is skipped (SameFloor).
     template <typename Ground>
     std::vector<SafePoint> SafePointsFrom(Mouth const* mouths, std::size_t n, float px, float py, float pz,
                                           Ground&& ground)
@@ -122,7 +133,7 @@ namespace DcStatueBreath
                     float z = pz;
                     if (!ground(x, y, pz, z))
                         continue;
-                    if (std::fabs(z - pz) > kMaxDrop + kMaxRise)
+                    if (!SameFloor(pz, z, d))
                         continue;
                     if (!InAnyBreath(mouths, n, x, y, z, kStopMargin))
                     {
@@ -137,7 +148,7 @@ namespace DcStatueBreath
 
     // Where a rezzer casts from when the body lies near the statues: a point clear of
     // every breath, within `range` of the body in 3D at the ground's height there,
-    // on the body's own flight, and (live) in sight of it. Candidates are rings round
+    // on the body's own flight (SameFloor), and (live) in sight of it. Candidates are rings round
     // the body from the edge of the range inwards; the one nearest the rezzer wins.
     // False when none qualifies: the rezzer then waits on safe ground rather than
     // casting in a breath or shuttling in and out of one.
@@ -161,7 +172,7 @@ namespace DcStatueBreath
         {
             if (!ground(c.x, c.y, cz, c.z))
                 continue;
-            if (std::fabs(c.z - cz) > kMaxDrop + kMaxRise)
+            if (!SameFloor(cz, c.z, std::hypot(c.x - cx, c.y - cy)))
                 continue;
             float const dx = c.x - cx, dy = c.y - cy, dz = c.z - cz;
             if (dx * dx + dy * dy + dz * dz > range * range)
@@ -219,6 +230,53 @@ namespace DcStatueBreath
         if (tankAlive && tankMoving)
             return FollowerMove::None;
         return FollowerMove::StepOut;
+    }
+
+    // The tank, party not ready, standing in a breath (TryBetweenPullsRest, and
+    // TryLootYield when someone is looting): it never waits there.
+    enum class TankInBreath
+    {
+        KeepGoing,  // already moving (to its safe point, or an escort leg in flight):
+                    // let the move run, do not re-aim it or launch another
+        WaitThere,  // a step to safe floor was accepted: wait on arrival
+        WalkOn      // no way out found or every one refused: carry on along the route
+    };
+
+    inline TankInBreath TankStep(bool isMoving, bool stepAccepted)
+    {
+        if (isMoving)
+            return TankInBreath::KeepGoing;
+        return stepAccepted ? TankInBreath::WaitThere : TankInBreath::WalkOn;
+    }
+
+    // The rezzer, the body near the statues.
+    enum class RezByStatues
+    {
+        WalkToPoint,  // a clear cast point exists and the rezzer is not on it yet
+        Cast,         // on the point: cast from there, the walk-in is skipped
+        WaitSafe      // no clear cast point: wait clear of the breath, never walk in
+    };
+
+    inline RezByStatues RezStep(bool havePoint, float distToPoint)
+    {
+        if (!havePoint)
+            return RezByStatues::WaitSafe;
+        return distToPoint > 1.5f ? RezByStatues::WalkToPoint : RezByStatues::Cast;
+    }
+
+    // A follower's camp slot during a pull.
+    enum class CampSlot
+    {
+        Slot,       // clear: hold on it as usual
+        SafePoint,  // in a breath: hold on the nearest safe floor from it instead
+        NoHold      // in a breath with no safe floor near: do not hold at all
+    };
+
+    inline CampSlot CampSlotChoice(bool slotInBreath, bool haveSafePoint)
+    {
+        if (!slotInBreath)
+            return CampSlot::Slot;
+        return haveSafePoint ? CampSlot::SafePoint : CampSlot::NoHold;
     }
 
     // What a resting or waiting bot should do where it stands.

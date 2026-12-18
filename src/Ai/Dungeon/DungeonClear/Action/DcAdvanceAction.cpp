@@ -789,6 +789,37 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryEngageWalkYield(Ad
 // (group-loot rolls pending, bags full): after DC_LOOT_YIELD_TIMEOUT_MS we
 // force-advance; when no one is looting any more the flags clear and the timer
 // resets (so the next pull gets a fresh full window).
+DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::StepOffStatueBreath(char const* why)
+{
+    // The box is 6yd wide across the stairs, so safe floor is a few yards up or down
+    // the flight: step there and wait. Never let the escort ladder launch a fresh
+    // 35yd glide with the party not ready (DcStatueBreath::TankStep).
+    DcApproachState& appr = context->GetValue<DcApproachState&>(DcKey::ApproachState)->Get();
+    bool accepted = false;
+    std::size_t ways = 0;
+    if (!bot->isMoving())
+    {
+        std::vector<DcStatueBreath::SafePoint> const safe = DcStatueBreath::SafePoints(bot);
+        ways = safe.size();
+        for (DcStatueBreath::SafePoint const& p : safe)
+            if (DcMoveTo(bot->GetMapId(), p.x, p.y, p.z, false, false, /*normal_only=*/true))
+            {
+                accepted = true;
+                break;
+            }
+    }
+    DcStatueBreath::TankInBreath const step = DcStatueBreath::TankStep(bot->isMoving() && !accepted, accepted);
+    if (++appr.partyNotReadyTicks == 1)
+        LOG_INFO("playerbots.dungeonclear",
+                 "[DC:{}] advance: {}, but standing in a snake statue's breath -> {} ({} way(s) out)",
+                 bot->GetName(), why,
+                 step == DcStatueBreath::TankInBreath::WalkOn      ? "no way off, walking on"
+                 : step == DcStatueBreath::TankInBreath::WaitThere ? "stepping to safe floor to wait"
+                                                                   : "letting the move in flight run",
+                 ways);
+    return step == DcStatueBreath::TankInBreath::WalkOn ? Step::Continue : Step::ReturnTrue;
+}
+
 DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryLootYield(AdvanceState const& /*st*/)
 {
     // Before reading the flags, drop any loot we already gave up on from the
@@ -805,6 +836,11 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryLootYield(AdvanceS
     // Road's snake statues: the tank neither loots in a statue's breath nor walks
     // to a corpse lying in one (DcStatueBreath::LootHere).
     DcLootPolicy::SkipLootInStatueBreath(botAI, DC_LOOT_GIVEUP_TTL_MS);
+    // ...and never holds in one while the party loots elsewhere: the hold below is up
+    // to 15s standing still, the stop the party wiped to.
+    // With no way off (Continue), it does not hold here for the loot either.
+    if (DcStatueBreath::IsInBreath(bot))
+        return StepOffStatueBreath("party looting");
     // Fast-skip a corpse we've been camped on too long (un-lootable) before it
     // can burn the full yield timeout below; followers do the same in their
     // follow-tank yield, which is what actually shortens IsAnyPartyMemberLooting.
@@ -883,26 +919,10 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryBetweenPullsRest(A
     }
 
     // ROAD'S SNAKE STATUES: never wait in a statue's breath, for a straggler or for
-    // our own health. Step to the nearest safe ground (the box is 6yd wide across the
-    // stairs, so it is a few yards up or down the flight) and wait there; do NOT let
-    // the escort ladder below launch a fresh 35yd glide with the party not ready.
-    // Live: a party waited for a straggler on the second flight, then rested for the
-    // health the breath was taking, and wiped to it (see DcStatueBreath).
+    // our own health. Live: a party waited for a straggler on the second flight, then
+    // rested for the health the breath was taking, and wiped to it.
     if (DcStatueBreath::IsInBreath(bot))
-    {
-        std::vector<DcStatueBreath::SafePoint> const safe = DcStatueBreath::SafePoints(bot);
-        if (++appr.partyNotReadyTicks == 1)
-            LOG_INFO("playerbots.dungeonclear",
-                     "[DC:{}] advance: party not ready, but standing in a snake statue's "
-                     "breath -> stepping to safe ground before waiting ({} way(s) out)",
-                     bot->GetName(), safe.size());
-        for (DcStatueBreath::SafePoint const& p : safe)
-            if (DcMoveTo(bot->GetMapId(), p.x, p.y, p.z, false, false, /*normal_only=*/true))
-                return Step::ReturnTrue;
-        // No way out found or every one refused: walking on along the route is the
-        // only other way off the stairs.
-        return Step::Continue;
-    }
+        return StepOffStatueBreath("party not ready");
 
     // Debounce. Halting means StopBot(Hold), which cancels the escort spline, so
     // a single-tick trip (a follower momentarily at PartyMaxSpread while the tank

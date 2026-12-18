@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <unordered_map>
 #include <cmath>
 #include <limits>
 #include <map>
@@ -380,9 +381,12 @@ bool DungeonClearFollowTankAction::Execute(Event /*event*/)
                           "closing on the tank instead of holding", bot->GetName());
             followedTank = tank->GetGUID();
             DcFollowerLifecycle::MarkFollowing(bot->GetGUID());
-            return Follow(tank, 1.5f);
+            if (Follow(tank, 1.5f))
+                return true;
+            // Already beside a tank that stands on the rim of the breath: the follow
+            // has nothing to do and the bot is still in the box. Step out instead.
         }
-        if (move == DcStatueBreath::FollowerMove::StepOut)
+        if (move != DcStatueBreath::FollowerMove::None)
         {
             // Already gliding out: a re-issue would only be refused as a duplicate.
             if (bot->isMoving())
@@ -399,13 +403,22 @@ bool DungeonClearFollowTankAction::Execute(Event /*event*/)
             // Counted for the bench: every way out refused (or none found) leaves the
             // follower in the breath. Process-wide, so the run's log shows how often.
             static std::atomic<uint32> stepOutFailures{0};
-            LOG_INFO("playerbots.dungeonclear",
+            ++stepOutFailures;
+            // One line per bot every 5s at most: a bot stuck here would log every tick.
+            thread_local std::unordered_map<ObjectGuid, uint32> lastLogged;
+            uint32 const nowMs = getMSTime();
+            auto [it, fresh] = lastLogged.try_emplace(bot->GetGUID(), nowMs);
+            if (fresh || getMSTimeDiff(it->second, nowMs) >= 5000)
+            {
+                it->second = nowMs;
+                LOG_INFO("playerbots.dungeonclear",
                      "[DC:{}] follow-tank: snake statue step-out FAILED at ({:.1f},{:.1f},{:.1f}): {} "
                      "-- {} so far", bot->GetName(), bot->GetPositionX(), bot->GetPositionY(),
                      bot->GetPositionZ(),
                      safe.empty() ? "no safe floor found within reach"
                                   : "every way out refused by the mover (no NORMAL path)",
-                     ++stepOutFailures);
+                     stepOutFailures.load());
+            }
         }
     }
 
@@ -1099,7 +1112,7 @@ bool DungeonClearCampHoldActionBase::Execute(Event /*event*/)
     {
         std::vector<DcStatueBreath::SafePoint> const safe =
             DcStatueBreath::SafePoints(bot, slot.GetPositionX(), slot.GetPositionY(), slot.GetPositionZ());
-        if (safe.empty())
+        if (DcStatueBreath::CampSlotChoice(true, !safe.empty()) == DcStatueBreath::CampSlot::NoHold)
         {
             DC_PULL_TRACE("[DC:{}] hold-at-camp: the camp slot is in a snake statue's breath "
                           "and no safe floor is near -> not holding there", bot->GetName());
@@ -2534,9 +2547,12 @@ bool DungeonClearRezPartyAction::Execute(Event /*event*/)
                                        target->GetPositionZ(), castRange))
     {
         DcStatueBreath::SafePoint p{};
-        if (DcStatueBreath::SafeCastPoint(bot, target, castRange, p))
+        bool const havePoint = DcStatueBreath::SafeCastPoint(bot, target, castRange, p);
+        DcStatueBreath::RezByStatues const step =
+            DcStatueBreath::RezStep(havePoint, havePoint ? bot->GetExactDist(p.x, p.y, p.z) : 0.0f);
+        if (step != DcStatueBreath::RezByStatues::WaitSafe)
         {
-            if (bot->GetExactDist(p.x, p.y, p.z) > 1.5f)
+            if (step == DcStatueBreath::RezByStatues::WalkToPoint)
             {
                 DC_PULL_TRACE("[DC:{}] rez party: {}'s body is by the snake statues -> casting from "
                               "({:.1f},{:.1f},{:.1f})", bot->GetName(), target->GetName(), p.x, p.y, p.z);

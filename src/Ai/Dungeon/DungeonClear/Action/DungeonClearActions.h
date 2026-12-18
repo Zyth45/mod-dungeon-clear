@@ -311,6 +311,9 @@ private:
     Step TryEngageWalkYield(AdvanceState const& st);
     Step TryLootYield(AdvanceState const& st);
     Step TryBetweenPullsRest(AdvanceState const& st);
+    // Road's snake statues: the tank, about to hold (rest, loot), stands in a breath.
+    // Steps to safe floor instead (DcStatueBreath::TankStep). `why` is for the log.
+    Step StepOffStatueBreath(char const* why);
     Step TryBossNotPresentStall(AdvanceState const& st);
 
     // Single-observation approach tail (fable2 T2.2 / nav F10). Execute assembles
