@@ -4,6 +4,8 @@
  */
 
 #include "DungeonClearMultiplier.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcFollowerLifecycle.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcStayReturn.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
 
 #include "Action.h"
@@ -440,6 +442,13 @@ float DungeonClearMultiplier::GetValue(Action* action)
             }
         }
     }
+
+    // A healer held at camp keeps the stock "stay" strategy, and with it the stock
+    // "return to stay position": a stay point the player saved earlier would walk it
+    // off camp in the middle of the pull. Blocked for the hold only; the player's
+    // saved point is untouched and takes effect again on release. See DcStayReturn.
+    if (name == DcStayReturn::kActionName && DcFollowerLifecycle::IsHealerHeld(bot->GetGUID()))
+        return 0.0f;
 
     // The stock anti-stack shuffle ("move out of collision", NonCombatStrategy
     // relevance 2) fights DC's positioning and can livelock a follower: the

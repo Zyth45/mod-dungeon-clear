@@ -105,6 +105,7 @@ if (BUILD_TESTING)
             "${MOD_PATH}/t/TestFactionEntrySwap.cpp"
             "${MOD_PATH}/t/TestDcHazard.cpp"
             "${MOD_PATH}/t/TestStatueBreath.cpp"
+            "${MOD_PATH}/t/TestStayReturn.cpp"
             "${MOD_PATH}/t/TestDcZoneLine.cpp"
             "${MOD_PATH}/t/TestBossRoster.cpp"
             "${MOD_PATH}/t/TestBossOrdering.cpp"
