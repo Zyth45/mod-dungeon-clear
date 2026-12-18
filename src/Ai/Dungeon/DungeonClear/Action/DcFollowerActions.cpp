@@ -228,10 +228,23 @@ namespace
     //
     // Counting a reachable loot target keeps the timer running, so the bot either
     // gets there or gives the corpse up after DC_LOOT_YIELD_TIMEOUT_MS.
-    bool HasLootTargetInProgress(AiObjectContext* context, Player* bot)
+    //
+    // BOUNDED BY THE TANK. Stock picks the target within LootDistance (15yd) of the
+    // bot, but it then stays set however far the follow carries the bot. Only a
+    // corpse still within DC_LOOT_TARGET_TANK_RANGE of the tank counts, so a healer
+    // never walks back to a corpse the party has left behind while the tank moves on.
+    constexpr float DC_LOOT_TARGET_TANK_RANGE = 30.0f;
+
+    bool HasLootTargetInProgress(AiObjectContext* context, Player* bot, Player* tank)
     {
+        if (!tank || tank == bot || tank->GetMapId() != bot->GetMapId())
+            return false;
         LootObject target = context->GetValue<LootObject>(DcKey::Stock::LootTarget)->Get();
-        return !target.guid.IsEmpty() && target.IsLootPossible(bot);
+        if (target.guid.IsEmpty() || !target.IsLootPossible(bot))
+            return false;
+        WorldObject* const obj = ObjectAccessor::GetWorldObject(*bot, target.guid);
+        return obj && obj->GetMapId() == bot->GetMapId() &&
+               tank->GetExactDist(obj) <= DC_LOOT_TARGET_TANK_RANGE;
     }
 }
 
@@ -341,7 +354,7 @@ bool DungeonClearFollowTankAction::Execute(Event /*event*/)
         context->GetValue<DcApproachState&>(DcKey::ApproachState)->Get().lootYieldStartMs;
     bool const lootYield =
         AI_VALUE(bool, DcKey::Stock::HasAvailableLoot) || AI_VALUE(bool, DcKey::Stock::CanLoot) ||
-        HasLootTargetInProgress(context, bot);
+        HasLootTargetInProgress(context, bot, tank);
     if (lootYield)
     {
         uint32 const now = getMSTime();
@@ -890,7 +903,7 @@ bool DungeonClearCampHoldActionBase::Execute(Event /*event*/)
             context->GetValue<DcApproachState&>(DcKey::ApproachState)->Get().lootYieldStartMs;
         bool const lootYield =
             AI_VALUE(bool, DcKey::Stock::HasAvailableLoot) || AI_VALUE(bool, DcKey::Stock::CanLoot) ||
-            HasLootTargetInProgress(context, bot);
+            HasLootTargetInProgress(context, bot, DcLeaderSignal::FindLeaderTank(bot));
         if (lootYield)
         {
             uint32 const nowMs = getMSTime();
