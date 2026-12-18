@@ -150,3 +150,18 @@ TEST(DcStatueBreathTest, OffTheFlightsNothingIsHot)
     EXPECT_FALSE(InAnyBreath(kFlight2, kFlight2N, 480.61f, -232.17f, 173.47f, kStopMargin));
     EXPECT_FALSE(InAnyBreath(kFlight2, kFlight2N, 374.83f, -62.14f, 285.0f, kStopMargin));
 }
+
+TEST(DcStatueBreathTest, ARezzerCastsFromClearGroundInRangeOrWaits)
+{
+    // A body where the party died, on the second flight; the rezzer stopped 20yd
+    // off along the stairs, which is the next pair's breath.
+    float const cx = 374.83f, cy = -62.14f, cz = 302.3f;
+    float const bx = 369.0f, by = -55.0f;
+    float sx = 0.0f, sy = 0.0f;
+    ASSERT_TRUE(SafeCastPoint(kFlight2, kFlight2N, bx, by, cx, cy, cz, 20.0f, sx, sy));
+    EXPECT_FALSE(InAnyBreath(kFlight2, kFlight2N, sx, sy, cz, kStopMargin));
+    EXPECT_LE(std::hypot(sx - cx, sy - cy), 20.0f);
+    // A resurrect too short to reach out of the flight's breaths from the body has
+    // no clear spot: the rezzer waits on safe ground instead of casting.
+    EXPECT_FALSE(SafeCastPoint(kFlight2, kFlight2N, bx, by, cx, cy, cz, 2.0f, sx, sy));
+}

@@ -6,6 +6,7 @@
 #include "DungeonClearActions.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <limits>
 #include <map>
@@ -438,7 +439,20 @@ bool DungeonClearFollowTankAction::Execute(Event /*event*/)
             if (DcMoveTo(bot->GetMapId(), sx, sy, bot->GetPositionZ(), false, false,
                          /*normal_only=*/true))
                 return true;
+            // Counted for the bench: a refused step-out leaves the follower on the
+            // holds below, in the breath. The count is process-wide, so the run's
+            // log shows how often it happens.
+            static std::atomic<uint32> stepOutFailures{0};
+            LOG_INFO("playerbots.dungeonclear",
+                     "[DC:{}] follow-tank: snake statue step-out to ({:.1f},{:.1f}) REFUSED "
+                     "from ({:.1f},{:.1f},{:.1f}) — {} so far", bot->GetName(), sx, sy,
+                     bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                     ++stepOutFailures);
         }
+        else if (move == DcStatueBreath::FollowerMove::StepOut)
+            LOG_INFO("playerbots.dungeonclear",
+                     "[DC:{}] follow-tank: in a snake statue's breath and no safe point found",
+                     bot->GetName());
     }
 
     // ON FOOT THROUGH THE JOUST: the lance and the horse are mod-playerbots' walk,
@@ -2531,6 +2545,27 @@ bool DungeonClearRezPartyAction::Execute(Event /*event*/)
         // (DcPullActions, "Own the tick ... so stock combat chase/attack can't grab
         // the tank"). Bounded by the recovery timeout, which is what stops a rezzer
         // that genuinely cannot reach the body from spinning here forever.
+        return true;
+    }
+
+    // ROAD'S SNAKE STATUES: never cast standing in a statue's breath. A resurrect is
+    // a stop of several seconds, and the walk-in ends wherever the body first came
+    // into range — on the stairs that can be another statue's breath. Move to the
+    // nearest point in range that is clear; with none, wait on safe ground and let
+    // the recovery timeout decide. See DcStatueBreath.
+    if (bot->GetMapId() == DcStatueBreath::kMapRoad && DcStatueBreath::IsInBreath(bot))
+    {
+        float sx = 0.0f, sy = 0.0f;
+        bool const inRange = DcStatueBreath::SafeCastPoint(bot, target->GetPositionX(),
+                                                           target->GetPositionY(),
+                                                           target->GetPositionZ(), castRange, sx, sy);
+        if (!inRange && !DcStatueBreath::NearestSafePoint(bot, sx, sy))
+            return false;
+        DC_PULL_TRACE("[DC:{}] rez party: in a snake statue's breath {:.1f}yd from {}'s body "
+                      "-> {} ({:.1f},{:.1f})", bot->GetName(), dist, target->GetName(),
+                      inRange ? "casting from" : "no clear spot in range, waiting at", sx, sy);
+        DcMoveTo(bot->GetMapId(), sx, sy, bot->GetPositionZ(), /*idle*/ false, /*react*/ false,
+                 /*normal_only*/ true, /*exact_waypoint*/ false, MovementPriority::MOVEMENT_COMBAT);
         return true;
     }
 

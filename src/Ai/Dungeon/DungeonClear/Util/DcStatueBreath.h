@@ -103,6 +103,34 @@ namespace DcStatueBreath
         return best >= 0.0f;
     }
 
+    // Where a rezzer casts from when the place it stopped is in a breath: the point
+    // nearest to it that is clear of every breath and still within `range` of the
+    // body (2D, the cast's reach), searched on rings round the body from the edge of
+    // the range inwards. Points more than kMaxRise + kMaxDrop off the body's height
+    // are another flight and are skipped. False when no such point exists: the
+    // rezzer then waits on safe ground instead of casting in the breath.
+    inline bool SafeCastPoint(Mouth const* mouths, std::size_t n, float bx, float by,
+                              float cx, float cy, float cz, float range, float& outX, float& outY)
+    {
+        float best = -1.0f;
+        for (float r = range - 0.5f; r >= 1.0f; r -= 1.0f)
+            for (int k = 0; k < 32; ++k)
+            {
+                float const a = float(k) * 6.2831853f / 32.0f;
+                float const x = cx + r * std::cos(a), y = cy + r * std::sin(a);
+                if (InAnyBreath(mouths, n, x, y, cz, kStopMargin))
+                    continue;
+                float const d = std::hypot(x - bx, y - by);
+                if (best < 0.0f || d < best)
+                {
+                    best = d;
+                    outX = x;
+                    outY = y;
+                }
+            }
+        return best >= 0.0f;
+    }
+
     // What an out-of-combat follower standing in a breath does.
     enum class FollowerMove
     {
@@ -139,6 +167,9 @@ namespace DcStatueBreath
 
     // Live: the nearest safe point from the bot (see NearestSafePoint).
     bool NearestSafePoint(Player* bot, float& outX, float& outY);
+
+    // Live: where to cast a resurrect on a body at (cx,cy,cz) from (see SafeCastPoint).
+    bool SafeCastPoint(Player* bot, float cx, float cy, float cz, float range, float& outX, float& outY);
 }
 
 #endif

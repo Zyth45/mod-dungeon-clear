@@ -55,4 +55,13 @@ namespace DcStatueBreath
         return NearestSafePoint(m.data(), m.size(), bot->GetPositionX(), bot->GetPositionY(),
                                 bot->GetPositionZ(), outX, outY);
     }
+
+    bool SafeCastPoint(Player* bot, float cx, float cy, float cz, float range, float& outX, float& outY)
+    {
+        if (!bot || bot->GetMapId() != kMapRoad)
+            return false;
+        std::vector<Mouth> const& m = Mouths();
+        return SafeCastPoint(m.data(), m.size(), bot->GetPositionX(), bot->GetPositionY(), cx, cy, cz,
+                             range, outX, outY);
+    }
 }
