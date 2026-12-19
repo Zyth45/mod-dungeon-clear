@@ -7,6 +7,8 @@
 
 #include "CreatureData.h"
 #include "CreatureSpawnEntry.h"
+#include "GameTime.h"
+#include "Group.h"
 #include "Log.h"
 #include "ObjectMgr.h"
 #include "Map.h"
@@ -14,6 +16,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/NavmeshSnap.h"
 
 #include <cmath>
+#include <mutex>
 #include <unordered_map>
 
 #include "Timer.h"
@@ -39,6 +42,122 @@ namespace DcStatueBreath
             return out;
         }();
         return mouths;
+    }
+
+    std::vector<Rank> const& Ranks()
+    {
+        static std::vector<Rank> const ranks = []
+        {
+            std::vector<Mouth> const& m = Mouths();
+            std::vector<Rank> out;
+            for (std::size_t i = 0; i < m.size(); ++i)
+                out.push_back(RankOf(m.data(), m.size(), i));
+            return out;
+        }();
+        return ranks;
+    }
+
+    uint64_t GameMs() { return static_cast<uint64_t>(GameTime::GetGameTimeMS().count()); }
+
+    bool AnyBurningOver(float x, float y, float z, uint32_t slackMs)
+    {
+        std::vector<Mouth> const& m = Mouths();
+        std::vector<Rank> const& r = Ranks();
+        uint64_t const now = GameMs();
+        for (std::size_t i = 0; i < m.size(); ++i)
+            if (InBreath(m[i].x, m[i].y, m[i].z, m[i].o, x, y, z, 0.5f) && BurningAt(r[i], now, slackMs))
+                return true;
+        return false;
+    }
+
+    bool HoldForBreath(Player* bot, std::vector<Band> const& bands, float fileLen, bool gathered, char const* who)
+    {
+        struct Gate
+        {
+            uint32 since = 0;          // getMSTime() the wait began, 0 = not waiting
+            uint32 freeFrom = 0;       // no new wait before...
+            uint32 freeForMs = 0;      // ...this long after freeFrom
+        };
+        static std::mutex lock;
+        static std::unordered_map<ObjectGuid, Gate> gates;
+        uint32 const now = getMSTime();
+        std::lock_guard<std::mutex> guard(lock);
+        Gate& g = gates[bot->GetGUID()];
+        if (bands.empty())
+        {
+            g.since = 0;
+            return false;
+        }
+        if (g.freeForMs && getMSTimeDiff(g.freeFrom, now) < g.freeForMs)
+            return false;
+        g.freeForMs = 0;
+
+        float const speed = bot->GetSpeed(MOVE_RUN);
+        std::vector<Rank> const& ranks = Ranks();
+        bool const clear = ClearToGo(bands, ranks.data(), GameMs(), fileLen, speed);
+        uint32 const waited = g.since ? getMSTimeDiff(g.since, now) : 0;
+        CrossGate const gate = CrossingGate(clear, gathered, waited);
+        if (gate == CrossGate::Wait)
+        {
+            if (!g.since)
+            {
+                g.since = now ? now : 1;
+                LOG_INFO("playerbots.dungeonclear",
+                         "[DC:{}] {}: waiting for the snake statues' breath before crossing ({} box(es) "
+                         "ahead, {:.0f}yd file, {}) t={}", bot->GetName(), who, bands.size(), fileLen,
+                         !clear ? "a statue would breathe on the file" : "the party is not together yet",
+                         WallMs());
+            }
+            return true;
+        }
+        float lastExit = 0.0f;
+        for (Band const& b : bands)
+            lastExit = std::max(lastExit, b.exit);
+        if (g.since || gate == CrossGate::GiveUp)
+            LOG_INFO("playerbots.dungeonclear", "[DC:{}] {}: {} after {:.1f}s{} t={}", bot->GetName(), who,
+                     gate == CrossGate::Go ? "crossing the snake statues now" : "crossing the snake statues ANYWAY",
+                     waited / 1000.0f,
+                     gate == CrossGate::Go ? "" : (clear ? " (party never gathered)" : " (no clear window)"),
+                     WallMs());
+        g.since = 0;
+        // Set off: no new wait until the whole file is through the last band (2s
+        // slack); after a give-up, not for 30s either.
+        g.freeFrom = now;
+        g.freeForMs = static_cast<uint32>((lastExit + fileLen) / std::max(speed, 1.0f) * 1000.0f) + 2000;
+        if (gate == CrossGate::GiveUp)
+            g.freeForMs = std::max<uint32>(g.freeForMs, 30000);
+        return false;
+    }
+
+    bool PartyInCombat(Player* bot)
+    {
+        if (bot->IsInCombat())
+            return true;
+        if (Group* group = bot->GetGroup())
+            for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+                if (Player* m = ref->GetSource())
+                    if (m != bot && m->IsInMap(bot) && m->IsAlive() && m->IsInCombat())
+                        return true;
+        return false;
+    }
+
+    void FileBehind(Player* tank, float gatherYd, float& fileLen, bool& gathered)
+    {
+        fileLen = 0.0f;
+        gathered = true;
+        Group* group = tank->GetGroup();
+        if (!group)
+            return;
+        for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+        {
+            Player* m = ref->GetSource();
+            if (!m || m == tank || !m->IsInMap(tank) || !m->IsAlive())
+                continue;
+            float const d = m->GetExactDist(tank);
+            fileLen = std::max(fileLen, d);
+            if (d > gatherYd || IsInBreath(m, 0.0f))
+                gathered = false;
+        }
     }
 
     namespace

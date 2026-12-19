@@ -385,6 +385,173 @@ TEST(DcStatueBreathTest, TheFollowersHoldPointBehindAStoppedTankIsNeverInABreath
     EXPECT_EQ(SafeHoldFrom(kFlight2, kFlight2N, x, y, z, noFloor), HoldPoint::NoHold);
 }
 
+// ---- The trap's cycle ----
+namespace
+{
+    // The 18 statues as the world database spawns them (creature 162975, map 937):
+    // the trap measures from this home position.
+    Mouth const kRoadStatues[] = {
+        {415.247f, 54.585f, 270.15f, 5.8469f},   {432.193f, 46.685f, 270.15f, 2.7053f},
+        {411.397f, 45.635f, 275.58f, 5.847f},    {427.853f, 37.965f, 275.58f, 2.7054f},
+        {406.878f, 35.976f, 282.91f, 5.8467f},   {423.322f, 28.304f, 282.91f, 2.7051f},
+        {366.958f, -50.594f, 295.65f, 5.8464f},  {382.662f, -57.926f, 295.65f, 2.7048f},
+        {363.187f, -58.345f, 300.31f, 5.8471f},  {379.153f, -65.785f, 300.31f, 2.7055f},
+        {359.068f, -66.404f, 305.22f, 5.8462f},  {375.622f, -74.136f, 305.22f, 2.7046f},
+        {318.178f, -151.774f, 330.326f, 5.79076f}, {336.038f, -160.084f, 330.47f, 2.7497f},
+        {314.017f, -161.015f, 337.24f, 5.847f},  {332.126f, -169.393f, 337.24f, 2.73399f},
+        {309.057f, -170.215f, 344.22f, 5.8469f}, {328.205f, -179.261f, 344.22f, 2.65152f},
+    };
+    constexpr std::size_t kRoadStatuesN = sizeof(kRoadStatues) / sizeof(kRoadStatues[0]);
+
+    // Every Venom Trap hit of the bench's first Road run on the build with the
+    // diagnostic (tr-20261219-093646-1): where the bot stood, and the wall clock.
+    struct Hit
+    {
+        float x, y, z;
+        long long t;
+    };
+    Hit const kRun093646Hits[] = {
+        {421.8f, 53.5f, 266.5f, 1797670265859LL}, {421.0f, 50.0f, 267.7f, 1797670266368LL},
+        {419.1f, 43.1f, 271.8f, 1797670270853LL}, {419.2f, 43.4f, 271.6f, 1797670270853LL},
+        {419.4f, 43.6f, 271.4f, 1797670270853LL}, {419.1f, 43.0f, 271.8f, 1797670271364LL},
+        {417.9f, 40.2f, 273.5f, 1797670271364LL}, {418.0f, 40.5f, 273.3f, 1797670271364LL},
+        {418.1f, 40.7f, 273.2f, 1797670271364LL}, {417.8f, 40.2f, 273.6f, 1797670271879LL},
+        {417.9f, 39.4f, 273.9f, 1797670271879LL}, {417.8f, 39.4f, 274.0f, 1797670271879LL},
+        {418.1f, 39.6f, 273.8f, 1797670272379LL}, {418.4f, 39.8f, 273.6f, 1797670272379LL},
+        {418.6f, 39.7f, 273.7f, 1797670272379LL}, {418.3f, 39.3f, 273.9f, 1797670272885LL},
+        {418.2f, 39.1f, 274.0f, 1797670273387LL}, {378.5f, -55.3f, 291.7f, 1797670333870LL},
+        {376.9f, -58.3f, 293.7f, 1797670334381LL}, {374.4f, -63.0f, 296.8f, 1797670339374LL},
+        {374.4f, -63.1f, 296.8f, 1797670339374LL}, {372.9f, -65.8f, 298.6f, 1797670339884LL},
+        {372.9f, -65.8f, 298.6f, 1797670339885LL}, {375.0f, -61.9f, 296.1f, 1797670341408LL},
+    };
+
+    // Does a statue whose box holds the hit (0.5yd of position slack: the line is
+    // written a tick after the damage) burn at that moment, with the game clock
+    // started `bootMs` (epoch) ago?
+    bool HitExplained(Hit const& h, long long bootMs, Rank const* ranks)
+    {
+        uint64_t const gameMs = static_cast<uint64_t>(h.t - bootMs);
+        for (std::size_t i = 0; i < kRoadStatuesN; ++i)
+        {
+            Mouth const& m = kRoadStatues[i];
+            if (InBreath(m.x, m.y, m.z, m.o, h.x, h.y, h.z, 0.5f) && BurningAt(ranks[i], gameMs, 100))
+                return true;
+        }
+        return false;
+    }
+}
+
+TEST(DcStatueBreathTest, EachFlightBreathesInThreeLevelsFromTheBottomUp)
+{
+    // Each flight: three pairs, three heights, the bottom pair first.
+    for (std::size_t i = 0; i < kRoadStatuesN; ++i)
+    {
+        Rank const r = RankOf(kRoadStatues, kRoadStatuesN, i);
+        EXPECT_EQ(r.levels, 3u) << i;
+        EXPECT_EQ(r.level, (i % 6) / 2) << i;
+        EXPECT_EQ(CycleMs(r), 22500u) << i;
+    }
+    // Level 1: burns from 5.5s to 10s of each 22.5s cycle.
+    Rank const mid{3, 1};
+    EXPECT_FALSE(BurningAt(mid, 5499));
+    EXPECT_TRUE(BurningAt(mid, 5500));
+    EXPECT_TRUE(BurningAt(mid, 9999));
+    EXPECT_FALSE(BurningAt(mid, 10000));
+    EXPECT_TRUE(BurningAt(mid, 22500 * 1000ULL + 6000));
+}
+
+// The proof the formula is the server's: one boot time places EVERY hit of the
+// bench run inside the burn of a statue whose box held the bot, and the hits span
+// two flights and several levels, so a wrong level or cycle would not fit.
+TEST(DcStatueBreathTest, EveryHitOfTheBenchRunFallsInItsStatuesBurn)
+{
+    Rank ranks[kRoadStatuesN];
+    for (std::size_t i = 0; i < kRoadStatuesN; ++i)
+        ranks[i] = RankOf(kRoadStatues, kRoadStatuesN, i);
+    long long const firstHit = kRun093646Hits[0].t;
+    int fits = 0;
+    long long fitBoot = 0;
+    // The boot time only matters modulo the cycle: try every phase, 10ms apart.
+    for (long long off = 0; off < 22500; off += 10)
+    {
+        long long const boot = firstHit - 10'000'000LL - off;
+        bool all = true;
+        std::size_t boxed = 0;
+        for (Hit const& h : kRun093646Hits)
+        {
+            bool inAny = false;
+            for (std::size_t i = 0; i < kRoadStatuesN && !inAny; ++i)
+                inAny = InBreath(kRoadStatues[i].x, kRoadStatues[i].y, kRoadStatues[i].z, kRoadStatues[i].o, h.x,
+                                 h.y, h.z, 0.5f);
+            if (!inAny)
+                continue;  // logged a tick late, out of the box: says nothing
+            ++boxed;
+            if (!HitExplained(h, boot, ranks))
+            {
+                all = false;
+                break;
+            }
+        }
+        ASSERT_GE(boxed, 20u);
+        if (all)
+        {
+            ++fits;
+            fitBoot = boot;
+        }
+    }
+    // A narrow band of boot phases fits (the burns are 4.5s, the hits spread over
+    // 75s and two flights); a wrong formula would fit none, a meaningless one all.
+    EXPECT_GT(fits, 0);
+    EXPECT_LT(fits, 400) << "fits too many phases: the check proves nothing";
+    (void)fitBoot;
+}
+
+TEST(DcStatueBreathTest, TheFileCrossesOnlyWhenItsLastMemberClearsBeforeTheBreath)
+{
+    Rank const ranks[] = {{3, 1}};
+    // One box 4 to 10yd ahead; a 24yd file at 7yd/s: the last one is through at
+    // (10 + 24) / 7 = 4.9s, plus the 0.5s margin.
+    std::vector<Band> const bands = {{0, 4.0f, 10.0f}};
+    // Just after the level's burn ends (10s): clear until 28s.
+    EXPECT_TRUE(ClearToGo(bands, ranks, 10000, 24.0f, 7.0f));
+    // 1s before the burn (4.5s): the head would still be in the box as it starts.
+    EXPECT_FALSE(ClearToGo(bands, ranks, 4500, 0.0f, 7.0f));
+    // 4.5s before the next burn (1s into the next cycle): the head is through in
+    // 1.9s, but the last of a 24yd file (4.9s) is not.
+    EXPECT_TRUE(ClearToGo(bands, ranks, 22500 + 1000, 0.0f, 7.0f));
+    EXPECT_FALSE(ClearToGo(bands, ranks, 22500 + 1000, 24.0f, 7.0f));
+    // During the burn: wait.
+    EXPECT_FALSE(ClearToGo(bands, ranks, 7000, 0.0f, 7.0f));
+
+    EXPECT_EQ(CrossingGate(true, true, 0), CrossGate::Go);
+    EXPECT_EQ(CrossingGate(true, false, 3000), CrossGate::Wait);  // the party first
+    EXPECT_EQ(CrossingGate(false, true, 24000), CrossGate::Wait);
+    EXPECT_EQ(CrossingGate(false, true, kMaxCrossWaitMs), CrossGate::GiveUp);  // never stuck
+}
+
+TEST(DcStatueBreathTest, ARouteUpTheFirstFlightCrossesItsThreeBandsInOrder)
+{
+    struct P
+    {
+        float x, y, z;
+    };
+    // Up the middle of the first flight, from below the bottom pair to above the
+    // top one (the stairs' centre line between the facing statues).
+    P const route[] = {{425.0f, 60.0f, 266.0f}, {415.5f, 31.0f, 284.0f}};
+    std::vector<Band> const bands = BandsAlong(kRoadStatues, kRoadStatuesN, route, 2);
+    ASSERT_GE(bands.size(), 3u);
+    for (std::size_t i = 1; i < bands.size(); ++i)
+        EXPECT_GE(bands[i].enter, bands[i - 1].enter);
+    for (Band const& b : bands)
+    {
+        EXPECT_LT(b.mouth, 6u) << "only the first flight's statues";
+        EXPECT_GE(b.exit, b.enter);
+    }
+    // Nothing on a route that stays below the flight.
+    P const below[] = {{440.0f, 80.0f, 262.0f}, {445.0f, 90.0f, 262.0f}};
+    EXPECT_TRUE(BandsAlong(kRoadStatues, kRoadStatuesN, below, 2).empty());
+}
+
 // The way out of a breath must run whoever owns the generic ground hazards: CoA
 // Combat's guard (A5) has no entry for Road's statues, and with it built in every
 // node under `#if !DC_MODULE_OWNS_GROUND_HAZARDS` is compiled out. Read the

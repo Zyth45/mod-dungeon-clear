@@ -330,6 +330,181 @@ namespace DcStatueBreath
         return HoldPoint::Moved;
     }
 
+    // ---- The trap's cycle (CoAOtherSideTrash.cpp, npc_coa_other_side_venom_trap) ----
+    // The statues of a flight breathe in turn, one height level after the other from
+    // the bottom up: 1.5s of visible breath, then 3s of fade that still hurts (a hit
+    // every 0.5s), then a 1s gap; after the top level, a 6s pause. The phase is the
+    // server's game time modulo the cycle, so a bot can read the wave ahead of it.
+    // The durations are the core's defaults (a GM command can change them until the
+    // next restart; the Road diagnostic line flags a hit outside the computed burn).
+    inline constexpr uint32_t kTrapActiveMs = 1500;  // TrapActiveMs
+    inline constexpr uint32_t kTrapFadeMs = 3000;    // TrapFadeMs
+    inline constexpr uint32_t kTrapGapMs = 1000;     // TrapGapMs
+    inline constexpr uint32_t kTrapPauseMs = 6000;   // TrapPauseMs
+    inline constexpr uint32_t kTrapBurnMs = kTrapActiveMs + kTrapFadeMs;
+    inline constexpr uint32_t kTrapSlotMs = kTrapBurnMs + kTrapGapMs;
+    inline constexpr float kTrapFlightReach = 30.0f;  // TrapFlightReach
+    inline constexpr float kTrapLevelGap = 2.0f;      // TrapLevelGap
+    // Never wait longer than a cycle and a margin before a band: then cross anyway.
+    inline constexpr uint32_t kMaxCrossWaitMs = 25000;
+
+    // A statue's place in its flight's wave: how many height levels the flight has,
+    // and how many lie below this statue (the core's Rank()).
+    struct Rank
+    {
+        uint32_t levels = 1;
+        uint32_t level = 0;
+    };
+
+    inline Rank RankOf(Mouth const* mouths, std::size_t n, std::size_t i)
+    {
+        Mouth const& me = mouths[i];
+        std::vector<float> heights;
+        auto const known = [&heights](float z)
+        {
+            for (float const h : heights)
+                if (std::fabs(h - z) < kTrapLevelGap)
+                    return true;
+            return false;
+        };
+        for (std::size_t j = 0; j < n; ++j)
+        {
+            float const dx = mouths[j].x - me.x, dy = mouths[j].y - me.y, dz = mouths[j].z - me.z;
+            if (dx * dx + dy * dy + dz * dz <= kTrapFlightReach * kTrapFlightReach && !known(mouths[j].z))
+                heights.push_back(mouths[j].z);
+        }
+        if (!known(me.z))
+            heights.push_back(me.z);
+        Rank r;
+        r.levels = static_cast<uint32_t>(heights.size());
+        for (float const h : heights)
+            if (h < me.z - kTrapLevelGap)
+                ++r.level;
+        return r;
+    }
+
+    inline uint32_t CycleMs(Rank r) { return r.levels * kTrapSlotMs + kTrapPauseMs; }
+
+    // Is the statue burning at game time `gameMs` (slack widens the burn both ways)?
+    inline bool BurningAt(Rank r, uint64_t gameMs, uint32_t slackMs = 0)
+    {
+        int64_t const cycle = CycleMs(r);
+        int64_t const phase = static_cast<int64_t>(gameMs % static_cast<uint64_t>(cycle));
+        int64_t const start = static_cast<int64_t>(r.level) * kTrapSlotMs;
+        for (int64_t k = -1; k <= 1; ++k)
+            if (phase >= start + k * cycle - slackMs && phase < start + kTrapBurnMs + k * cycle + slackMs)
+                return true;
+        return false;
+    }
+
+    // Is the statue quiet over the whole of [gameMs + fromMs, gameMs + toMs]?
+    inline bool ClearOver(Rank r, uint64_t gameMs, int64_t fromMs, int64_t toMs)
+    {
+        if (fromMs < 0)
+            fromMs = 0;
+        if (toMs < fromMs)
+            return true;
+        int64_t const cycle = CycleMs(r);
+        if (toMs - fromMs >= cycle)
+            return false;
+        int64_t const a = static_cast<int64_t>((gameMs + static_cast<uint64_t>(fromMs)) % static_cast<uint64_t>(cycle));
+        int64_t const b = a + (toMs - fromMs);
+        int64_t const start = static_cast<int64_t>(r.level) * kTrapSlotMs;
+        for (int64_t k = -1; k <= 2; ++k)
+        {
+            int64_t const s = start + k * cycle, e = s + kTrapBurnMs;
+            if (s <= b && e > a)
+                return false;
+        }
+        return true;
+    }
+
+    // A statue's box crossed by a route: from `enter` to `exit` yards along it.
+    struct Band
+    {
+        std::size_t mouth;
+        float enter, exit;
+    };
+
+    // The boxes a route (points with .x .y .z, the first the walker's own place)
+    // crosses, sampled every `step` yards; the first span of each box only.
+    template <typename P>
+    std::vector<Band> BandsAlong(Mouth const* mouths, std::size_t n, P const* pts, std::size_t np,
+                                 float step = 0.5f)
+    {
+        std::vector<Band> out;
+        std::vector<int> open(n, -1);  // index in out of a box's span still open
+        std::vector<bool> done(n, false);
+        float s = 0.0f;
+        auto const sample = [&](float x, float y, float z, float at)
+        {
+            for (std::size_t i = 0; i < n; ++i)
+            {
+                if (done[i])
+                    continue;
+                bool const in = InBreath(mouths[i].x, mouths[i].y, mouths[i].z, mouths[i].o, x, y, z, 0.0f);
+                if (in && open[i] < 0)
+                {
+                    open[i] = static_cast<int>(out.size());
+                    out.push_back({i, at, at});
+                }
+                else if (in)
+                    out[static_cast<std::size_t>(open[i])].exit = at;
+                else if (open[i] >= 0)
+                {
+                    done[i] = true;
+                    open[i] = -1;
+                }
+            }
+        };
+        if (np == 0)
+            return out;
+        sample(pts[0].x, pts[0].y, pts[0].z, 0.0f);
+        for (std::size_t k = 1; k < np; ++k)
+        {
+            float const dx = pts[k].x - pts[k - 1].x, dy = pts[k].y - pts[k - 1].y, dz = pts[k].z - pts[k - 1].z;
+            float const len = std::sqrt(dx * dx + dy * dy + dz * dz);
+            int const steps = std::max(1, static_cast<int>(std::ceil(len / step)));
+            for (int j = 1; j <= steps; ++j)
+            {
+                float const f = static_cast<float>(j) / static_cast<float>(steps);
+                sample(pts[k - 1].x + dx * f, pts[k - 1].y + dy * f, pts[k - 1].z + dz * f, s + len * f);
+            }
+            s += len;
+        }
+        return out;
+    }
+
+    // May a file `fileLen` yards long, walking at `speed` yd/s, set off now and have
+    // its LAST member clear of every band before that band's statue breathes?
+    inline bool ClearToGo(std::vector<Band> const& bands, Rank const* ranks, uint64_t gameMs, float fileLen,
+                          float speed, uint32_t marginMs = 500)
+    {
+        if (speed < 1.0f)
+            speed = 7.0f;
+        for (Band const& b : bands)
+        {
+            int64_t const from = static_cast<int64_t>(b.enter / speed * 1000.0f) - marginMs;
+            int64_t const to = static_cast<int64_t>((b.exit + fileLen) / speed * 1000.0f) + marginMs;
+            if (!ClearOver(ranks[b.mouth], gameMs, from, to))
+                return false;
+        }
+        return true;
+    }
+
+    enum class CrossGate
+    {
+        Go,      // clear, and the party is together on safe ground
+        Wait,    // hold outside the band
+        GiveUp,  // waited a cycle and a margin: cross anyway
+    };
+    inline CrossGate CrossingGate(bool clear, bool gathered, uint32_t waitedMs)
+    {
+        if (clear && gathered)
+            return CrossGate::Go;
+        return waitedMs >= kMaxCrossWaitMs ? CrossGate::GiveUp : CrossGate::Wait;
+    }
+
     enum class CampSlot
     {
         Slot,       // clear: hold on it as usual
@@ -371,6 +546,23 @@ namespace DcStatueBreath
 
     // Live SafeHoldFrom on the bot's map: `p` is kept, moved, or not to be held.
     HoldPoint SafeHold(Player* bot, Position& p);
+
+    // Live: each mouth's place in its flight's wave (same order as Mouths()).
+    std::vector<Rank> const& Ranks();
+    // Live: the server's game time in ms, the clock the trap's cycle runs on.
+    uint64_t GameMs();
+    // Live: is any of the statues whose box holds (x,y,z) burning now (with slack)?
+    bool AnyBurningOver(float x, float y, float z, uint32_t slackMs);
+    // Live crossing gate, kept per bot: true while the bot must hold before the
+    // bands `bands` (on Mouths()). Logs the start and end of each wait; never more
+    // than kMaxCrossWaitMs, then a 30s cool-down; once it sets off, no new wait until
+    // the file is through the last band. `who` names the caller in the log.
+    bool HoldForBreath(Player* bot, std::vector<Band> const& bands, float fileLen, bool gathered, char const* who);
+    // Live: is `bot` or any group member on its map in a fight? (no waiting then)
+    bool PartyInCombat(Player* bot);
+    // Live: the file behind the tank: how far its farthest living member is, and
+    // whether all are within `gatherYd` and out of every box (margin 0).
+    void FileBehind(Player* tank, float gatherYd, float& fileLen, bool& gathered);
 
     // Live: is a body at (cx,cy,cz) near enough the statues for the rezzer to care?
     bool NearTheStatues(Player* bot, float cx, float cy, float cz, float range);

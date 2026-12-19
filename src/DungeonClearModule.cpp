@@ -769,12 +769,16 @@ public:
         Player* const tank = DcLeaderSignal::FindLeaderTank(player);
         LOG_INFO("playerbots.dungeonclear",
                  "[DC:{}] venom trap hit {} at ({:.1f},{:.1f},{:.1f}) t={} combat={} moving={} sitting={} "
-                 "casting={} tank={:.1f}yd boxed={}", player->GetName(), damage, player->GetPositionX(),
+                 "casting={} tank={:.1f}yd boxed={} cycle={}", player->GetName(), damage, player->GetPositionX(),
                  player->GetPositionY(), player->GetPositionZ(), DcStatueBreath::WallMs(),
                  player->IsInCombat() ? 1 : 0, player->isMoving() ? 1 : 0, player->IsSitState() ? 1 : 0,
                  player->IsNonMeleeSpellCast(false) ? 1 : 0,
                  tank && tank != player && tank->IsInMap(player) ? player->GetExactDist(tank) : -1.0f,
-                 DcStatueBreath::IsInBreath(player, 0.0f) ? 1 : 0);
+                 DcStatueBreath::IsInBreath(player, 0.0f) ? 1 : 0,
+                 // A hit no computed burn explains: the trap's durations differ from
+                 // the defaults DC reads its wave with (a GM command changed them?).
+                 DcStatueBreath::AnyBurningOver(player->GetPositionX(), player->GetPositionY(),
+                                                player->GetPositionZ(), 700) ? "ok" : "MISMATCH");
     }
 };
 

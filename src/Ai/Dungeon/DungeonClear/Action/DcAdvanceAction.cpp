@@ -2412,6 +2412,31 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::DoIssueSplineWindow(A
     // the NORMAL-priority LastMovement record (sized to the window travel time, for
     // priority arbitration only). The window (>=2 points, window[0] the live
     // position) was produced in FillHopObs.
+    //
+    // Road's snake statues breathe in a wave, bottom to top, each pair 4.5s in a
+    // 22.5s cycle (DcStatueBreath, "The trap's cycle"). Before setting off across a
+    // pair, out of a fight and not already in a box: wait on safe ground until the
+    // whole file behind (its last member included) can cross every box of this
+    // window before its statue breathes, and until the party is together out of the
+    // boxes. Bounded: a cycle and a margin, then on anyway. One compare off Road.
+    if (bot->GetMapId() == DcStatueBreath::kMapRoad && !DcStatueBreath::PartyInCombat(bot) &&
+        !DcStatueBreath::IsInBreath(bot, 0.0f))
+    {
+        std::vector<DcStatueBreath::Mouth> const& mouths = DcStatueBreath::Mouths();
+        std::vector<DcStatueBreath::Band> const bands = DcStatueBreath::BandsAlong(
+            mouths.data(), mouths.size(), st.splineWindow.data(), st.splineWindow.size());
+        float fileLen = 0.0f;
+        bool gathered = true;
+        if (!bands.empty())
+            DcStatueBreath::FileBehind(bot, 15.0f, fileLen, gathered);
+        if (DcStatueBreath::HoldForBreath(bot, bands, fileLen + 2.0f, gathered, "advance"))
+        {
+            DcMovement::StopBot(bot, DcMovement::Stop::Hold);
+            ClearStall(context);
+            SetPhase(context, "waiting");
+            return Step::ReturnTrue;
+        }
+    }
     Movement::PointsArray points(st.splineWindow.begin(), st.splineWindow.end());
     if (DcMovement::SplinePath(botAI, points))
     {

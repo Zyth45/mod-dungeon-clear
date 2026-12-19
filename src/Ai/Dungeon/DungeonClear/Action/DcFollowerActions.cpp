@@ -420,6 +420,30 @@ bool DungeonClearFollowTankAction::Execute(Event /*event*/)
                      stepOutFailures.load());
             }
         }
+        // Not in a box: before stepping into one on the way to the tank, read the
+        // statues' wave (see DcStatueBreath, "The trap's cycle", and the advance's
+        // gate): a box entered within 4yd whose statue would breathe before this bot
+        // is through holds it on safe ground, a cycle and a margin at most.
+        if (!inBreath && !DcStatueBreath::PartyInCombat(bot))
+        {
+            struct P
+            {
+                float x, y, z;
+            };
+            P const route[] = {{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()},
+                               {tank->GetPositionX(), tank->GetPositionY(), tank->GetPositionZ()}};
+            std::vector<DcStatueBreath::Mouth> const& mouths = DcStatueBreath::Mouths();
+            std::vector<DcStatueBreath::Band> bands =
+                DcStatueBreath::BandsAlong(mouths.data(), mouths.size(), route, 2);
+            bands.erase(std::remove_if(bands.begin(), bands.end(),
+                                       [](DcStatueBreath::Band const& b) { return b.enter > 4.0f; }),
+                        bands.end());
+            if (DcStatueBreath::HoldForBreath(bot, bands, 0.0f, true, "follow-tank"))
+            {
+                DcMovement::StopBot(bot, DcMovement::Stop::Hold);
+                return true;
+            }
+        }
     }
 
     uint32& lootYieldStart =
