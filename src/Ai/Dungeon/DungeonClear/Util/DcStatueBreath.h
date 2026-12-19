@@ -492,6 +492,45 @@ namespace DcStatueBreath
         return true;
     }
 
+    // Is there a moment within one cycle from `gameMs` (250ms steps) when the
+    // file could set off and clear `bands`?
+    inline bool ClearSometime(std::vector<Band> const& bands, Rank const* ranks, uint64_t gameMs, float fileLen,
+                              float speed)
+    {
+        for (uint32_t d = 0; d < 22500 + 2 * kTrapSlotMs; d += 250)
+            if (ClearToGo(bands, ranks, gameMs + d, fileLen, speed))
+                return true;
+        return false;
+    }
+
+    // The bands a crossing waits for: a long spline window can run over two or
+    // three flights, ~100yd apart on the same clock, and no single moment clears
+    // them all (the bench's "ANYWAY, no clear window"). Keep the first flight (the
+    // statues within the trap's flight reach of the first box's); when even that
+    // never clears for this file, only the first pair (the boxes at its level),
+    // crossing the flight in two goes.
+    inline std::vector<Band> GateBands(std::vector<Band> const& bands, Mouth const* mouths, Rank const* ranks,
+                                       uint64_t gameMs, float fileLen, float speed)
+    {
+        if (bands.empty())
+            return bands;
+        Mouth const& head = mouths[bands.front().mouth];
+        std::vector<Band> flight, pair;
+        for (Band const& b : bands)
+        {
+            Mouth const& m = mouths[b.mouth];
+            float const dx = m.x - head.x, dy = m.y - head.y, dz = m.z - head.z;
+            if (dx * dx + dy * dy + dz * dz > kTrapFlightReach * kTrapFlightReach)
+                continue;
+            flight.push_back(b);
+            if (ranks[b.mouth].level == ranks[bands.front().mouth].level)
+                pair.push_back(b);
+        }
+        if (ClearSometime(flight, ranks, gameMs, fileLen, speed))
+            return flight;
+        return pair;
+    }
+
     enum class CrossGate
     {
         Go,      // clear, and the party is together on safe ground

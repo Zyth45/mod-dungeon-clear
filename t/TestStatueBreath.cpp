@@ -546,6 +546,43 @@ TEST(DcStatueBreathTest, ARouteUpTheFirstFlightCrossesItsThreeBandsInOrder)
     EXPECT_TRUE(BandsAlong(kRoadStatues, kRoadStatuesN, below, 2).empty());
 }
 
+// A spline window over two flights never clears at one moment (the flights are
+// ~100yd apart on one clock): the gate keeps the first flight, or its first pair.
+TEST(DcStatueBreathTest, TheCrossingWaitsForTheFirstFlightOnly)
+{
+    struct P
+    {
+        float x, y, z;
+    };
+    Rank ranks[kRoadStatuesN];
+    for (std::size_t i = 0; i < kRoadStatuesN; ++i)
+        ranks[i] = RankOf(kRoadStatues, kRoadStatuesN, i);
+    // Up the first flight, then on to the top of the second.
+    P const route[] = {{425.0f, 60.0f, 266.0f}, {415.5f, 31.0f, 284.0f}, {375.0f, -45.0f, 292.0f},
+                       {367.0f, -71.0f, 307.0f}};
+    std::vector<Band> const bands = BandsAlong(kRoadStatues, kRoadStatuesN, route, 4);
+    bool secondFlight = false;
+    for (Band const& b : bands)
+        secondFlight |= b.mouth >= 6;
+    ASSERT_TRUE(secondFlight);
+    for (float file : {0.0f, 17.0f})
+    {
+        std::vector<Band> const gate = GateBands(bands, kRoadStatues, ranks, 1000, file, 7.0f);
+        ASSERT_FALSE(gate.empty());
+        for (Band const& b : gate)
+            EXPECT_LT(b.mouth, 6u) << "file " << file;
+        // Whatever it kept, some moment in the next cycle clears it: never a
+        // 25s give-up for want of a window.
+        EXPECT_TRUE(ClearSometime(gate, ranks, 1000, file, 7.0f)) << "file " << file;
+    }
+    // A lone bot clears the whole flight between two waves.
+    std::vector<Band> flight;
+    for (Band const& b : bands)
+        if (b.mouth < 6)
+            flight.push_back(b);
+    EXPECT_TRUE(ClearSometime(flight, ranks, 0, 0.0f, 7.0f));
+}
+
 // The way out of a breath must run whoever owns the generic ground hazards: CoA
 // Combat's guard (A5) has no entry for Road's statues, and with it built in every
 // node under `#if !DC_MODULE_OWNS_GROUND_HAZARDS` is compiled out. Read the

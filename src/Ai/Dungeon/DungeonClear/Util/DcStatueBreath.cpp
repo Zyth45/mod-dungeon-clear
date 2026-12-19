@@ -94,37 +94,40 @@ namespace DcStatueBreath
 
         float const speed = bot->GetSpeed(MOVE_RUN);
         std::vector<Rank> const& ranks = Ranks();
-        bool const clear = ClearToGo(bands, ranks.data(), GameMs(), fileLen, speed);
+        uint64_t const gameNow = GameMs();
+        std::vector<Band> const gate =
+            GateBands(bands, Mouths().data(), ranks.data(), gameNow, fileLen, speed);
+        bool const clear = ClearToGo(gate, ranks.data(), gameNow, fileLen, speed);
         uint32 const waited = g.since ? getMSTimeDiff(g.since, now) : 0;
-        CrossGate const gate = CrossingGate(clear, gathered, waited);
-        if (gate == CrossGate::Wait)
+        CrossGate const verdict = CrossingGate(clear, gathered, waited);
+        if (verdict == CrossGate::Wait)
         {
             if (!g.since)
             {
                 g.since = now ? now : 1;
                 LOG_INFO("playerbots.dungeonclear",
                          "[DC:{}] {}: waiting for the snake statues' breath before crossing ({} box(es) "
-                         "ahead, {:.0f}yd file, {}) t={}", bot->GetName(), who, bands.size(), fileLen,
+                         "ahead, {:.0f}yd file, {}) t={}", bot->GetName(), who, gate.size(), fileLen,
                          !clear ? "a statue would breathe on the file" : "the party is not together yet",
                          WallMs());
             }
             return true;
         }
         float lastExit = 0.0f;
-        for (Band const& b : bands)
+        for (Band const& b : gate)
             lastExit = std::max(lastExit, b.exit);
-        if (g.since || gate == CrossGate::GiveUp)
+        if (g.since || verdict == CrossGate::GiveUp)
             LOG_INFO("playerbots.dungeonclear", "[DC:{}] {}: {} after {:.1f}s{} t={}", bot->GetName(), who,
-                     gate == CrossGate::Go ? "crossing the snake statues now" : "crossing the snake statues ANYWAY",
+                     verdict == CrossGate::Go ? "crossing the snake statues now" : "crossing the snake statues ANYWAY",
                      waited / 1000.0f,
-                     gate == CrossGate::Go ? "" : (clear ? " (party never gathered)" : " (no clear window)"),
+                     verdict == CrossGate::Go ? "" : (clear ? " (party never gathered)" : " (no clear window)"),
                      WallMs());
         g.since = 0;
         // Set off: no new wait until the whole file is through the last band (2s
         // slack); after a give-up, not for 30s either.
         g.freeFrom = now;
         g.freeForMs = static_cast<uint32>((lastExit + fileLen) / std::max(speed, 1.0f) * 1000.0f) + 2000;
-        if (gate == CrossGate::GiveUp)
+        if (verdict == CrossGate::GiveUp)
             g.freeForMs = std::max<uint32>(g.freeForMs, 30000);
         return false;
     }

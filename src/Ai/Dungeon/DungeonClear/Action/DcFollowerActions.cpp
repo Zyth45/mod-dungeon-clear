@@ -435,9 +435,12 @@ bool DungeonClearFollowTankAction::Execute(Event /*event*/)
             std::vector<DcStatueBreath::Mouth> const& mouths = DcStatueBreath::Mouths();
             std::vector<DcStatueBreath::Band> bands =
                 DcStatueBreath::BandsAlong(mouths.data(), mouths.size(), route, 2);
-            bands.erase(std::remove_if(bands.begin(), bands.end(),
-                                       [](DcStatueBreath::Band const& b) { return b.enter > 4.0f; }),
-                        bands.end());
+            // Only at a box's edge (the first within 4yd), but then every box up to
+            // the tank: the next pair breathes 5.5s after this one, and a bot let
+            // through the first walks into the second as it starts (the bench's
+            // only volley after the gate).
+            if (!bands.empty() && bands.front().enter > 4.0f)
+                bands.clear();
             if (DcStatueBreath::HoldForBreath(bot, bands, 0.0f, true, "follow-tank"))
             {
                 DcMovement::StopBot(bot, DcMovement::Stop::Hold);
