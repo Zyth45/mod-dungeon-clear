@@ -1217,7 +1217,7 @@ bool DungeonClearNeedsDrinkTrigger::IsActive()
         return false;
     // No sitting down to eat or drink under water (how a party drowned) or in a
     // snake statue's breath on Road (how one wiped): see DcStatueBreath::MayRestHere.
-    if (!DcStatueBreath::MayRestHere(bot->IsUnderWater(), DcStatueBreath::IsInBreath(bot, 0.0f)))
+    if (!DcStatueBreath::MayRestHere(bot->IsUnderWater(), DcStatueBreath::IsInBreath(bot, DcStatueBreath::kRimMargin)))
         return false;
     // Non-mana classes (warriors/rogues) never drink.
     if (bot->GetMaxPower(POWER_MANA) == 0)
@@ -1232,7 +1232,7 @@ bool DungeonClearNeedsEatTrigger::IsActive()
         return false;
     // No sitting down to eat or drink under water (how a party drowned) or in a
     // snake statue's breath on Road (how one wiped): see DcStatueBreath::MayRestHere.
-    if (!DcStatueBreath::MayRestHere(bot->IsUnderWater(), DcStatueBreath::IsInBreath(bot, 0.0f)))
+    if (!DcStatueBreath::MayRestHere(bot->IsUnderWater(), DcStatueBreath::IsInBreath(bot, DcStatueBreath::kRimMargin)))
         return false;
     return bot->GetHealthPct() < static_cast<float>(target);
 }
@@ -1249,7 +1249,7 @@ bool DungeonClearTopOffPartyTrigger::IsActive()
     if (!PlayerbotAI::IsHeal(bot) || !context->GetAction("coa heal"))
         return false;
     // A top-off is a cast, and a cast is a stop: not in a statue's breath.
-    if (!DcStatueBreath::MayRestHere(false, DcStatueBreath::IsInBreath(bot, 0.0f)))
+    if (!DcStatueBreath::MayRestHere(false, DcStatueBreath::IsInBreath(bot, DcStatueBreath::kRimMargin)))
         return false;
     Player* tank = AI_VALUE(Player*, DcKey::PartyTank);
     if (!tank || tank->GetMapId() != bot->GetMapId())
@@ -2298,8 +2298,8 @@ bool DungeonClearHazardVacateTrigger::IsActive()
     // it). See DcStatueBreath::VacateInFight.
     if (bot->GetMapId() == DcStatueBreath::kMapRoad)
         return DcSettings::GetBool(bot, "HazardVacate") &&
-               DcStatueBreath::VacateInFight(
-                   true, bot->IsInCombat(), DcStatueBreath::IsInBreath(bot, 0.0f),
+               DcStatueBreath::VacateBreath(
+                   true, bot->IsInCombat(), bot->isMoving(), DcStatueBreath::IsInBreath(bot, DcStatueBreath::kRimMargin),
                    !bot->HasUnitState(UNIT_STATE_STUNNED | UNIT_STATE_FLEEING | UNIT_STATE_CONFUSED |
                                       UNIT_STATE_ROOT));
 

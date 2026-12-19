@@ -1968,8 +1968,9 @@ bool DungeonClearHealRepositionAction::Execute(Event /*event*/)
 
 bool DungeonClearHazardVacateAction::Execute(Event /*event*/)
 {
-    // Road's snake statues (the trigger fires here only in a fight, in a breath):
-    // step to the nearest safe floor and ride that move, re-aimed at most every 2s.
+    // Road's snake statues (the trigger fires in a fight, or standing still out of
+    // one, in a breath or on its rim): step to the nearest safe floor and ride that
+    // move, re-aimed at most every 2s.
     if (bot->GetMapId() == DcStatueBreath::kMapRoad)
     {
         uint32 const now = getMSTime();
@@ -1983,8 +1984,9 @@ bool DungeonClearHazardVacateAction::Execute(Event /*event*/)
                 _fleeToValid = true;
                 _fleeSetAtMs = now;
                 LOG_INFO("playerbots.dungeonclear",
-                         "[DC:{}] fighting in a snake statue's breath at ({:.1f},{:.1f},{:.1f}) -> "
-                         "stepping out to ({:.1f},{:.1f},{:.1f})", bot->GetName(), bot->GetPositionX(),
+                         "[DC:{}] {} in a snake statue's breath at ({:.1f},{:.1f},{:.1f}) -> "
+                         "stepping out to ({:.1f},{:.1f},{:.1f})", bot->GetName(),
+                         bot->IsInCombat() ? "fighting" : "standing", bot->GetPositionX(),
                          bot->GetPositionY(), bot->GetPositionZ(), p.x, p.y, p.z);
                 return true;
             }
@@ -2591,7 +2593,7 @@ bool DungeonClearRezPartyAction::Execute(Event /*event*/)
         {
             DC_PULL_TRACE("[DC:{}] rez party: {}'s body is by the snake statues and no clear cast "
                           "point is in range -> waiting on safe ground", bot->GetName(), target->GetName());
-            if (DcStatueBreath::IsInBreath(bot, 0.0f) && !bot->isMoving())
+            if (DcStatueBreath::IsInBreath(bot, DcStatueBreath::kRimMargin) && !bot->isMoving())
                 for (DcStatueBreath::SafePoint const& q : DcStatueBreath::SafePoints(bot))
                     if (DcMoveTo(bot->GetMapId(), q.x, q.y, q.z, false, false, /*normal_only*/ true))
                         break;
