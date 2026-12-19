@@ -49,6 +49,26 @@
 
 namespace
 {
+    // True when no online member of bot's group reads as a tank, and bot is the
+    // lowest-guid bot among them (so a party hears it once, not once per bot).
+    bool NoTankInGroupAndFirstBot(Player* bot)
+    {
+        Group* const group = bot->GetGroup();
+        if (!group)
+            return !PlayerbotAI::IsTank(bot);
+        for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+        {
+            Player* const m = ref->GetSource();
+            if (!m)
+                continue;
+            if (PlayerbotAI::IsTank(m))
+                return false;
+            if (GET_PLAYERBOT_AI(m) && m->GetGUID() < bot->GetGUID())
+                return false;
+        }
+        return true;
+    }
+
     // Refuse a dc command with a reason the issuer can actually receive.
     //
     // TellError whispers the bot's MASTER, and PlayerbotAI::TellError drops the
@@ -357,9 +377,13 @@ bool DcOnAction::Execute(Event event)
             botAI->ChangeStrategy("+dungeon clear combat", BOT_STATE_COMBAT);
         // No tank in the party at all (the role is read from talents: a warrior
         // with none reads as dps): nobody will ever lead, so say so rather than
-        // leave the run to time out with no reason anywhere.
-        // Once per bot every 30s: the test harness re-issues `dc on` every tick.
-        if (!DcLeaderSignal::FindLeaderTank(bot))
+        // leave the run to time out with no reason anywhere. Only when it is the
+        // reason: in a dungeon, no player holding Main Tank, and no member of the
+        // group (bot or player, alive or dead, here or elsewhere) reads as a
+        // tank; and one bot speaks, the lowest guid, at most every 30s (the test
+        // harness re-issues `dc on` every tick).
+        if (!DcLeaderSignal::FindLeaderTank(bot) && bot->GetMap() && bot->GetMap()->IsDungeon() &&
+            !DcPlayerLed::FlaggedHuman(bot) && NoTankInGroupAndFirstBot(bot))
         {
             thread_local std::unordered_map<ObjectGuid, uint32> lastSaid;
             uint32 const now = getMSTime();

@@ -324,6 +324,13 @@ void DungeonClearStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
         { NextAction("dungeon clear hazard vacate", DcRel::HazardVacate) }));
 #endif
 
+    // Road's snake statues: OUTSIDE the #if above. The module's ground-hazard
+    // guard has no entry for them, so with it owning the hazards this node is
+    // the only way out of a breath. t/TestStatueBreath.cpp checks it stays here.
+    triggers.push_back(new TriggerNode(
+        "dungeon clear road breath vacate",
+        { NextAction("dungeon clear road breath vacate", DcRel::HazardVacate) }));
+
     // Halls of Reflection only: while the escape is running, step FORWARD out of
     // the Lich King's ring rather than radially away from it. Registered in BOTH
     // engines like the vacate it sits above — the escape is a permanent combat
@@ -647,6 +654,13 @@ void DungeonClearCombatStrategy::InitTriggers(std::vector<TriggerNode*>& trigger
         "dungeon clear hazard vacate",
         { NextAction("dungeon clear hazard vacate", DcRel::HazardVacate) }));
 #endif
+
+    // Road's snake statues: OUTSIDE the #if above. The module's ground-hazard
+    // guard has no entry for them, so with it owning the hazards this node is
+    // the only way out of a breath. t/TestStatueBreath.cpp checks it stays here.
+    triggers.push_back(new TriggerNode(
+        "dungeon clear road breath vacate",
+        { NextAction("dungeon clear road breath vacate", DcRel::HazardVacate) }));
 
     // Halls of Reflection only: while the escape is running, step FORWARD out of
     // the Lich King's ring rather than radially away from it. Registered in BOTH

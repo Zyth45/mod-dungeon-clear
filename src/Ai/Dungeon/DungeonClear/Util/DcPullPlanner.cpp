@@ -1631,8 +1631,21 @@ void DcPullPlanner::MaintainScoutCamp(PlayerbotAI* botAI, AiObjectContext* ctx)
         // behind it. ComputeTrailCamp falls back to the tank position itself
         // when no trail exists yet (mode just toggled on, tank hasn't moved).
         std::optional<Position> const seed = ComputeTrailCamp(botAI, setback, maxDrag);
-        camp = seed ? *seed
-                    : Position(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+        Position const first = seed ? *seed
+                                    : Position(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+        // Road's snake statues: a fight ending on the stairs clears the camp with
+        // the tank still in a breath; never seed it there (holding at camp
+        // outranks the vacate). The nearest safe floor instead, else no camp yet.
+        if (DcStatueBreath::IsInBreath(bot, first.GetPositionX(), first.GetPositionY(), first.GetPositionZ()))
+        {
+            std::vector<DcStatueBreath::SafePoint> const safe = DcStatueBreath::SafePoints(
+                bot, first.GetPositionX(), first.GetPositionY(), first.GetPositionZ());
+            if (safe.empty())
+                return;
+            camp = Position(safe.front().x, safe.front().y, safe.front().z);
+        }
+        else
+            camp = first;
     }
 
     // TRAIL the camp forward while merely scouting (phase Idle, out of combat).

@@ -2289,19 +2289,21 @@ bool DungeonClearHealRepositionTrigger::IsActive()
     return !bot->IsWithinLOSInMap(target) || bot->GetExactDist2d(target) > healRange;
 }
 
+bool DungeonClearRoadBreathVacateTrigger::IsActive()
+{
+    if (!bot || bot->isDead() || bot->GetMapId() != DcStatueBreath::kMapRoad)
+        return false;
+    return DcSettings::GetBool(bot, "HazardVacate") &&
+           DcStatueBreath::VacateBreath(
+               true, bot->IsInCombat(), bot->isMoving(), DcStatueBreath::IsInBreath(bot, 0.0f),
+               !bot->HasUnitState(UNIT_STATE_STUNNED | UNIT_STATE_FLEEING | UNIT_STATE_CONFUSED |
+                                  UNIT_STATE_ROOT));
+}
+
 bool DungeonClearHazardVacateTrigger::IsActive()
 {
     if (!bot || bot->isDead())
         return false;
-
-    // Road's snake statues, in a fight (out of one the follow/advance guards own
-    // it). See DcStatueBreath::VacateInFight.
-    if (bot->GetMapId() == DcStatueBreath::kMapRoad)
-        return DcSettings::GetBool(bot, "HazardVacate") &&
-               DcStatueBreath::VacateBreath(
-                   true, bot->IsInCombat(), bot->isMoving(), DcStatueBreath::IsInBreath(bot, 0.0f),
-                   !bot->HasUnitState(UNIT_STATE_STUNNED | UNIT_STATE_FLEEING | UNIT_STATE_CONFUSED |
-                                      UNIT_STATE_ROOT));
 
     // Cheap map early-out before anything else touches game state. HasAnyHazard,
     // not HasEmitters: Scholomance registers only a ground pool (Cloud of

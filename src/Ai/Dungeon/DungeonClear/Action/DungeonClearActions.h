@@ -814,6 +814,24 @@ public:
 // blocked it fans the away-bearing around until one validates. MOVEMENT_COMBAT
 // priority so it overrides the bot's MoveChase / advance. Driven by
 // DungeonClearHazardVacateTrigger.
+// Road's snake statues: step to the nearest safe floor, preferring one that keeps
+// line of sight to whom the bot works on (the tank for a healer, its target
+// otherwise), and ride that move for at most 2s. See the trigger of the same name.
+class DungeonClearRoadBreathVacateAction : public DcMovementAction
+{
+public:
+    DungeonClearRoadBreathVacateAction(PlayerbotAI* botAI)
+        : DcMovementAction(botAI, "dungeon clear road breath vacate")
+    {
+    }
+    bool Execute(Event event) override;
+
+private:
+    Position _fleeTo;
+    bool     _fleeToValid = false;
+    uint32   _fleeSetAtMs = 0;
+};
+
 class DungeonClearHazardVacateAction : public DcMovementAction
 {
 public:

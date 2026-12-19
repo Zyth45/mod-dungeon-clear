@@ -630,6 +630,21 @@ public:
     bool IsActive() override;
 };
 
+// ROAD TO DE OTHER SIDE ONLY (map 937), every role, BOTH engines, registered
+// outside every "module owns" #if: CoA Combat's ground-hazard guard (A5) has no
+// entry for the snake statues, so this one must run whoever owns the generic
+// hazards. Fires in a fight, or standing still out of one, inside a statue's
+// breath (DcStatueBreath::VacateBreath).
+class DungeonClearRoadBreathVacateTrigger : public Trigger
+{
+public:
+    DungeonClearRoadBreathVacateTrigger(PlayerbotAI* botAI)
+        : Trigger(botAI, "dungeon clear road breath vacate", 1)
+    {
+    }
+    bool IsActive() override;
+};
+
 // HALLS OF REFLECTION ONLY (map 668), every role, BOTH engines. Fires while the
 // escape is running and THIS bot is either inside the Lich King's Remorseless
 // Winter ring or has fallen behind him along the path.

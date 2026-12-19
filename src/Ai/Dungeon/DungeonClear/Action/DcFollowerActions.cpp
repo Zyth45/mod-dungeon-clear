@@ -1966,33 +1966,69 @@ bool DungeonClearHealRepositionAction::Execute(Event /*event*/)
     return true;
 }
 
+bool DungeonClearRoadBreathVacateAction::Execute(Event /*event*/)
+{
+    if (bot->GetMapId() != DcStatueBreath::kMapRoad)
+        return false;
+    uint32 const now = getMSTime();
+
+    // Ride the committed move only while it is still THAT move: a bot that walked
+    // off elsewhere and came back in within 2s is aimed again, not left walking in.
+    if (_fleeToValid && bot->isMoving() && GetMSTimeDiffToNow(_fleeSetAtMs) < 2000)
+    {
+        float dx, dy, dz;
+        MotionMaster* mm = bot->GetMotionMaster();
+        if (mm && mm->GetDestination(dx, dy, dz) && _fleeTo.GetExactDist(dx, dy, dz) < 1.0f)
+            return true;
+    }
+    _fleeToValid = false;
+
+    // Whom the bot works on: a healer keeps the tank in sight, the others their
+    // target (else the tank). A way out with that line of sight comes first, so
+    // the heal reposition or the chase does not walk it straight back in.
+    Unit* anchor = nullptr;
+    Player* tank = AI_VALUE(Player*, DcKey::PartyTank);
+    if (PlayerbotAI::IsHeal(bot))
+        anchor = tank;
+    else
+        anchor = bot->GetVictim() ? bot->GetVictim() : static_cast<Unit*>(tank);
+    if (anchor == bot || (anchor && !anchor->IsInMap(bot)))
+        anchor = nullptr;
+
+    std::vector<DcStatueBreath::SafePoint> const points = DcStatueBreath::SafePoints(bot);
+    Map* const map = bot->GetMap();
+    auto const seesAnchor = [&](DcStatueBreath::SafePoint const& p)
+    {
+        return !anchor || map->isInLineOfSight(p.x, p.y, p.z + 2.0f, anchor->GetPositionX(),
+                                               anchor->GetPositionY(), anchor->GetPositionZ() + 2.0f,
+                                               bot->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS,
+                                               VMAP::ModelIgnoreFlags::Nothing);
+    };
+    for (int pass = 0; pass < 2; ++pass)
+        for (DcStatueBreath::SafePoint const& p : points)
+        {
+            if (pass == 0 && !seesAnchor(p))
+                continue;
+            if (pass == 1 && seesAnchor(p))
+                continue;  // already tried in the first pass
+            if (!DcMoveTo(bot->GetMapId(), p.x, p.y, p.z, false, false, /*normal_only=*/true))
+                continue;
+            _fleeTo.Relocate(p.x, p.y, p.z);
+            _fleeToValid = true;
+            _fleeSetAtMs = now;
+            LOG_INFO("playerbots.dungeonclear",
+                     "[DC:{}] {} in a snake statue's breath at ({:.1f},{:.1f},{:.1f}) -> "
+                     "stepping out to ({:.1f},{:.1f},{:.1f}){}", bot->GetName(),
+                     bot->IsInCombat() ? "fighting" : "standing", bot->GetPositionX(),
+                     bot->GetPositionY(), bot->GetPositionZ(), p.x, p.y, p.z,
+                     pass == 1 ? " (no line of sight kept)" : "");
+            return true;
+        }
+    return false;
+}
+
 bool DungeonClearHazardVacateAction::Execute(Event /*event*/)
 {
-    // Road's snake statues (the trigger fires in a fight, or standing still out of
-    // one, in a breath or on its rim): step to the nearest safe floor and ride that
-    // move, re-aimed at most every 2s.
-    if (bot->GetMapId() == DcStatueBreath::kMapRoad)
-    {
-        uint32 const now = getMSTime();
-        if (_fleeToValid && bot->isMoving() && GetMSTimeDiffToNow(_fleeSetAtMs) < 2000)
-            return true;
-        _fleeToValid = false;
-        for (DcStatueBreath::SafePoint const& p : DcStatueBreath::SafePoints(bot))
-            if (DcMoveTo(bot->GetMapId(), p.x, p.y, p.z, false, false, /*normal_only=*/true))
-            {
-                _fleeTo.Relocate(p.x, p.y, p.z);
-                _fleeToValid = true;
-                _fleeSetAtMs = now;
-                LOG_INFO("playerbots.dungeonclear",
-                         "[DC:{}] {} in a snake statue's breath at ({:.1f},{:.1f},{:.1f}) -> "
-                         "stepping out to ({:.1f},{:.1f},{:.1f})", bot->GetName(),
-                         bot->IsInCombat() ? "fighting" : "standing", bot->GetPositionX(),
-                         bot->GetPositionY(), bot->GetPositionZ(), p.x, p.y, p.z);
-                return true;
-            }
-        return false;
-    }
-
     // Sample the live hazard world ONCE and answer every question below from it.
     // Each DcHazard Player* entry point resolves three AiObjectContext values and
     // one ObjectAccessor lookup per guid; the fan loop below asks two of them per

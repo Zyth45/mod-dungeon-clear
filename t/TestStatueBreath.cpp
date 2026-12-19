@@ -8,6 +8,10 @@
 
 #include <cmath>
 #include <cstddef>
+#include <fstream>
+#include <set>
+#include <sstream>
+#include <string>
 #include <vector>
 
 using namespace DcStatueBreath;
@@ -351,4 +355,73 @@ TEST(DcStatueBreathTest, AHealerStandingStillBetweenTwoStatuesStepsOut)
     EXPECT_FALSE(VacateBreath(true, false, false, /*inBreath*/ false, true));
     EXPECT_FALSE(VacateBreath(true, false, false, true, /*canMove*/ false));
     EXPECT_FALSE(VacateBreath(false, false, false, true, true));
+}
+
+// The way out of a breath must run whoever owns the generic ground hazards: CoA
+// Combat's guard (A5) has no entry for Road's statues, and with it built in every
+// node under `#if !DC_MODULE_OWNS_GROUND_HAZARDS` is compiled out. Read the
+// strategy source and require the Road node in BOTH engines, outside every #if,
+// and its trigger and action creators outside every #if too.
+namespace
+{
+    std::string ReadSource(std::string const& rel)
+    {
+        std::string here = __FILE__;
+        for (char& c : here)
+            if (c == '\\')
+                c = '/';
+        std::string const root = here.substr(0, here.rfind("/t/"));
+        std::ifstream in(root + "/" + rel, std::ios::binary);
+        std::stringstream ss;
+        ss << in.rdbuf();
+        return ss.str();
+    }
+
+    // For each line containing `needle`, the #if depth there (0 = unconditional),
+    // and which of the two InitTriggers bodies it sits in (by the last one seen).
+    struct Hit { int depth; std::string fn; };
+    std::vector<Hit> Hits(std::string const& src, std::string const& needle)
+    {
+        std::vector<Hit> out;
+        std::istringstream in(src);
+        std::string line, fn;
+        int depth = 0;
+        while (std::getline(in, line))
+        {
+            std::size_t const b = line.find_first_not_of(" \t");
+            std::string const t = b == std::string::npos ? "" : line.substr(b);
+            if (t.rfind("#if", 0) == 0)
+                ++depth;
+            else if (t.rfind("#endif", 0) == 0)
+                --depth;
+            if (t.rfind("void ", 0) == 0 && t.find("::InitTriggers(") != std::string::npos)
+                fn = t.substr(5, t.find("::") - 5);
+            if (line.find(needle) != std::string::npos)
+                out.push_back({depth, fn});
+        }
+        return out;
+    }
+}
+
+TEST(DcStatueBreathTest, TheRoadVacateIsRegisteredInBothEnginesWhateverTheModuleOwns)
+{
+    std::string const strat = ReadSource("src/Ai/Dungeon/DungeonClear/Strategy/DungeonClearStrategy.cpp");
+    ASSERT_FALSE(strat.empty()) << "strategy source not found next to " << __FILE__;
+    std::set<std::string> engines;
+    for (Hit const& h : Hits(strat, "NextAction(\"dungeon clear road breath vacate\""))
+    {
+        EXPECT_EQ(h.depth, 0) << "the Road node sits under an #if in " << h.fn;
+        if (h.depth == 0)
+            engines.insert(h.fn);
+    }
+    EXPECT_EQ(engines, (std::set<std::string>{"DungeonClearStrategy", "DungeonClearCombatStrategy"}));
+
+    for (char const* ctx : {"src/Ai/Dungeon/DungeonClear/DungeonClearTriggerContext.h",
+                            "src/Ai/Dungeon/DungeonClear/DungeonClearActionContext.h"})
+    {
+        std::vector<Hit> const hits = Hits(ReadSource(ctx), "creators[\"dungeon clear road breath vacate\"]");
+        ASSERT_EQ(hits.size(), 1u) << ctx;
+        // The context headers carry an include guard: one level is the file itself.
+        EXPECT_LE(hits[0].depth, 1) << ctx << ": the creator sits under an #if";
+    }
 }
