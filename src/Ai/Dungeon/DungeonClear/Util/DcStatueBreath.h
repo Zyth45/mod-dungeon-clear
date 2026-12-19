@@ -531,6 +531,14 @@ namespace DcStatueBreath
         return pair;
     }
 
+    // A bot's AI does not think while it casts: a cast begun or carried on in a
+    // breath keeps the caster in it. Break it off, unless an ally is about to die
+    // (under 20%) and the caster can take a few ticks (over 50%).
+    inline bool BreakCastInBreath(bool casting, bool boxed, bool allyDying, float selfPct)
+    {
+        return casting && boxed && !(allyDying && selfPct > 50.0f);
+    }
+
     enum class CrossGate
     {
         Go,      // clear, and the party is together on safe ground

@@ -784,8 +784,15 @@ public:
         // box stays there tick after tick (the bench lost one so). A hit in the
         // box breaks the cast off, so its next thought is the way out (55, over
         // every heal).
-        if (GET_PLAYERBOT_AI(player) && player->IsNonMeleeSpellCast(false, false, true) &&
-            DcStatueBreath::IsInBreath(player, 0.0f))
+        bool allyDying = false;
+        if (Group* group = player->GetGroup())
+            for (GroupReference* ref = group->GetFirstMember(); ref && !allyDying; ref = ref->next())
+                if (Player* m = ref->GetSource())
+                    allyDying = m != player && m->IsInMap(player) && m->IsAlive() && m->GetHealthPct() < 20.0f;
+        if (GET_PLAYERBOT_AI(player) &&
+            DcStatueBreath::BreakCastInBreath(player->IsNonMeleeSpellCast(false, false, true),
+                                              DcStatueBreath::IsInBreath(player, 0.0f), allyDying,
+                                              player->GetHealthPct()))
         {
             player->InterruptNonMeleeSpells(false);
             LOG_INFO("playerbots.dungeonclear", "[DC:{}] breaking off a cast in a snake statue's breath t={}",

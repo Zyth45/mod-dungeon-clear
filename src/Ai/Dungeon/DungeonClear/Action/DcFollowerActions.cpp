@@ -2071,6 +2071,22 @@ bool DungeonClearRoadBreathVacateAction::Execute(Event /*event*/)
                      pass == 1 ? " (no line of sight kept)" : "", DcStatueBreath::WallMs());
             return true;
         }
+    // No safe point the mover accepts: walk to the tank if it stands clear of
+    // every box (any path), rather than give the tick to a cast in the breath.
+    if (tank && tank != bot && tank->IsAlive() && tank->IsInMap(bot) && bot->GetExactDist(tank) < 40.0f &&
+        !DcStatueBreath::IsInBreath(tank, 0.0f) &&
+        DcMoveTo(bot->GetMapId(), tank->GetPositionX(), tank->GetPositionY(), tank->GetPositionZ(), false, false,
+                 /*normal_only=*/false))
+    {
+        _fleeTo.Relocate(tank->GetPositionX(), tank->GetPositionY(), tank->GetPositionZ());
+        _fleeToValid = true;
+        _fleeSetAtMs = now;
+        LOG_INFO("playerbots.dungeonclear",
+                 "[DC:{}] in a snake statue's breath at ({:.1f},{:.1f},{:.1f}): no safe point taken, "
+                 "walking to the tank t={}", bot->GetName(), bot->GetPositionX(), bot->GetPositionY(),
+                 bot->GetPositionZ(), DcStatueBreath::WallMs());
+        return true;
+    }
     // No way out: say so (once every 5s), or the bot just stands in the breath
     // with nothing in the log to tell why.
     if (getMSTimeDiff(_noExitLoggedMs, now) >= 5000 || !_noExitLoggedMs)

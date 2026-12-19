@@ -583,6 +583,23 @@ TEST(DcStatueBreathTest, TheCrossingWaitsForTheFirstFlightOnly)
     EXPECT_TRUE(ClearSometime(flight, ranks, 0, 0.0f, 7.0f));
 }
 
+// The healer of the bench's second Road run on this build (tr-20261219-111359-2)
+// stood at (418.5,39.2,273.9), in the middle pair's box, casting heal after heal
+// out of combat, and died there: a hit in a box breaks the cast off.
+TEST(DcStatueBreathTest, ACastInABreathIsBrokenOffUnlessAnAllyIsDying)
+{
+    bool boxed = false;
+    for (std::size_t i = 0; i < kRoadStatuesN && !boxed; ++i)
+        boxed = InBreath(kRoadStatues[i].x, kRoadStatues[i].y, kRoadStatues[i].z, kRoadStatues[i].o, 418.5f,
+                         39.2f, 273.9f, 0.0f);
+    ASSERT_TRUE(boxed) << "the healer's place is in a box";
+    EXPECT_TRUE(BreakCastInBreath(true, true, false, 15.0f));   // her case: break off
+    EXPECT_TRUE(BreakCastInBreath(true, true, true, 15.0f));    // too low to stay for anyone
+    EXPECT_FALSE(BreakCastInBreath(true, true, true, 80.0f));   // an ally dying, she can take it
+    EXPECT_FALSE(BreakCastInBreath(true, false, false, 15.0f)); // out of the box: cast on
+    EXPECT_FALSE(BreakCastInBreath(false, true, false, 15.0f)); // nothing to break
+}
+
 // The way out of a breath must run whoever owns the generic ground hazards: CoA
 // Combat's guard (A5) has no entry for Road's statues, and with it built in every
 // node under `#if !DC_MODULE_OWNS_GROUND_HAZARDS` is compiled out. Read the
