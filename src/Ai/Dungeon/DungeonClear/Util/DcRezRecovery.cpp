@@ -72,14 +72,19 @@ namespace
     {
         switch (p->getClass())
         {
+            // A healing class counts only when it KNOWS a resurrect off cooldown: a
+            // priest below 10, or a Warcraft Reborn character made at a level
+            // without its trainer spells, knows none, and a druid's only one may
+            // be on cooldown. Counted by class alone, the party waited on a rez
+            // that could not come until the recovery timed out.
             case CLASS_PRIEST:
             case CLASS_PALADIN:
             case CLASS_SHAMAN:
             case CLASS_DRUID:
-                return true;
+                return DcRezRecovery::KnownResurrectSpell(p) != nullptr || HoldsResurrectOffer(p);
             // The other six stock classes cannot know a spell with effect 18 or
-            // 113 (checked against Spell.dbc). Listing them keeps stock literally
-            // unchanged and keeps them off the scan and its lock.
+            // 113 (checked against Spell.dbc). Listing them keeps them off the
+            // scan and its lock.
             case CLASS_WARRIOR:
             case CLASS_ROGUE:
             case CLASS_HUNTER:
