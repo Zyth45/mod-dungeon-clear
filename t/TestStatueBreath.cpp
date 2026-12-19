@@ -469,41 +469,35 @@ TEST(DcStatueBreathTest, EveryHitOfTheBenchRunFallsInItsStatuesBurn)
     for (std::size_t i = 0; i < kRoadStatuesN; ++i)
         ranks[i] = RankOf(kRoadStatues, kRoadStatuesN, i);
     long long const firstHit = kRun093646Hits[0].t;
+    // The hits logged inside a box (a line is written a tick late, maybe out of it).
+    std::vector<TrapHit> boxed;
+    for (TrapHit const& h : kRun093646Hits)
+        for (std::size_t i = 0; i < kRoadStatuesN; ++i)
+            if (InBreath(kRoadStatues[i].x, kRoadStatues[i].y, kRoadStatues[i].z, kRoadStatues[i].o, h.x, h.y,
+                         h.z, 0.5f))
+            {
+                boxed.push_back(h);
+                break;
+            }
+    ASSERT_GE(boxed.size(), 20u);
     int fits = 0;
-    long long fitBoot = 0;
     // The boot time only matters modulo the cycle: try every phase, 10ms apart.
     for (long long off = 0; off < 22500; off += 10)
     {
         long long const boot = firstHit - 10'000'000LL - off;
         bool all = true;
-        std::size_t boxed = 0;
-        for (TrapHit const& h : kRun093646Hits)
-        {
-            bool inAny = false;
-            for (std::size_t i = 0; i < kRoadStatuesN && !inAny; ++i)
-                inAny = InBreath(kRoadStatues[i].x, kRoadStatues[i].y, kRoadStatues[i].z, kRoadStatues[i].o, h.x,
-                                 h.y, h.z, 0.5f);
-            if (!inAny)
-                continue;  // logged a tick late, out of the box: says nothing
-            ++boxed;
+        for (TrapHit const& h : boxed)
             if (!HitExplained(h, boot, ranks))
             {
                 all = false;
                 break;
             }
-        }
-        ASSERT_GE(boxed, 20u);
-        if (all)
-        {
-            ++fits;
-            fitBoot = boot;
-        }
+        fits += all ? 1 : 0;
     }
     // A narrow band of boot phases fits (the burns are 4.5s, the hits spread over
     // 75s and two flights); a wrong formula would fit none, a meaningless one all.
     EXPECT_GT(fits, 0);
     EXPECT_LT(fits, 400) << "fits too many phases: the check proves nothing";
-    (void)fitBoot;
 }
 
 TEST(DcStatueBreathTest, TheFileCrossesOnlyWhenItsLastMemberClearsBeforeTheBreath)
