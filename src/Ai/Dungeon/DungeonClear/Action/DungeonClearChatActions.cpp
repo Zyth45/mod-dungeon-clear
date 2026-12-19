@@ -43,6 +43,8 @@
 #include "Ai/Dungeon/DungeonClear/Value/DungeonBossesValue.h"
 #include "Ai/Dungeon/DungeonClear/Value/DungeonClearStateValues.h"
 #include "Playerbots.h"
+
+#include <unordered_map>
 #include "Ai/Dungeon/DungeonClear/DcValueKeys.h"
 
 namespace
@@ -353,6 +355,21 @@ bool DcOnAction::Execute(Event event)
             botAI->ChangeStrategy("+dungeon clear", BOT_STATE_NON_COMBAT);
         if (!botAI->HasStrategy("dungeon clear combat", BOT_STATE_COMBAT))
             botAI->ChangeStrategy("+dungeon clear combat", BOT_STATE_COMBAT);
+        // No tank in the party at all (the role is read from talents: a warrior
+        // with none reads as dps): nobody will ever lead, so say so rather than
+        // leave the run to time out with no reason anywhere.
+        // Once per bot every 30s: the test harness re-issues `dc on` every tick.
+        if (!DcLeaderSignal::FindLeaderTank(bot))
+        {
+            thread_local std::unordered_map<ObjectGuid, uint32> lastSaid;
+            uint32 const now = getMSTime();
+            auto [it, fresh] = lastSaid.try_emplace(bot->GetGUID(), now);
+            if (fresh || getMSTimeDiff(it->second, now) >= 30000)
+            {
+                it->second = now;
+                DcRefuse(botAI, bot, "No tank in the party: the role is read from talents and spec.");
+            }
+        }
         return true;
     }
     if (!bot->GetMap() || !bot->GetMap()->IsDungeon())
