@@ -320,3 +320,16 @@ TEST(DcStatueBreathTest, TheFlightAboveIsNotTheSameFloor)
     for (SafePoint const& p : SafePointsFrom(kFlight1, kFlight1N, px, py, pz, upstairs))
         EXPECT_TRUE(SameFloor(pz, p.z, p.d));
 }
+
+TEST(DcStatueBreathTest, InAFightEveryBotStepsOutOfTheBreath)
+{
+    // The bench's death: a healer casting in the breath, in a fight, three hits in
+    // a second. In a fight every bot in a breath steps out, tank included.
+    EXPECT_TRUE(VacateInFight(true, true, true, true));
+    // Out of a fight the follow/advance guards own it; out of a breath, nothing.
+    EXPECT_FALSE(VacateInFight(true, false, true, true));
+    EXPECT_FALSE(VacateInFight(true, true, false, true));
+    // Rooted or stunned: do not claim the tick from what might free it.
+    EXPECT_FALSE(VacateInFight(true, true, true, false));
+    EXPECT_FALSE(VacateInFight(false, true, true, true));
+}

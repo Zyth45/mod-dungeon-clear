@@ -246,6 +246,15 @@ namespace DcStatueBreath
 
     // The tank, party not ready, standing in a breath (TryBetweenPullsRest, and
     // TryLootYield when someone is looting): it never waits there.
+    // In a fight the follow/advance guards are off (they wait for combat to drop),
+    // and a healer standing still to cast in a breath took three hits in a second
+    // and died. Every bot in a fight, tank included, steps out: the box is a few
+    // yards wide, so the mobs follow and the fight goes on clear of it.
+    inline bool VacateInFight(bool onRoad, bool inCombat, bool inBreath, bool canMove)
+    {
+        return onRoad && inCombat && inBreath && canMove;
+    }
+
     enum class TankInBreath
     {
         KeepGoing,  // already moving (to its safe point, or an escort leg in flight):

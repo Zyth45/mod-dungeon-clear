@@ -1968,6 +1968,29 @@ bool DungeonClearHealRepositionAction::Execute(Event /*event*/)
 
 bool DungeonClearHazardVacateAction::Execute(Event /*event*/)
 {
+    // Road's snake statues (the trigger fires here only in a fight, in a breath):
+    // step to the nearest safe floor and ride that move, re-aimed at most every 2s.
+    if (bot->GetMapId() == DcStatueBreath::kMapRoad)
+    {
+        uint32 const now = getMSTime();
+        if (_fleeToValid && bot->isMoving() && GetMSTimeDiffToNow(_fleeSetAtMs) < 2000)
+            return true;
+        _fleeToValid = false;
+        for (DcStatueBreath::SafePoint const& p : DcStatueBreath::SafePoints(bot))
+            if (DcMoveTo(bot->GetMapId(), p.x, p.y, p.z, false, false, /*normal_only=*/true))
+            {
+                _fleeTo.Relocate(p.x, p.y, p.z);
+                _fleeToValid = true;
+                _fleeSetAtMs = now;
+                LOG_INFO("playerbots.dungeonclear",
+                         "[DC:{}] fighting in a snake statue's breath at ({:.1f},{:.1f},{:.1f}) -> "
+                         "stepping out to ({:.1f},{:.1f},{:.1f})", bot->GetName(), bot->GetPositionX(),
+                         bot->GetPositionY(), bot->GetPositionZ(), p.x, p.y, p.z);
+                return true;
+            }
+        return false;
+    }
+
     // Sample the live hazard world ONCE and answer every question below from it.
     // Each DcHazard Player* entry point resolves three AiObjectContext values and
     // one ObjectAccessor lookup per guid; the fan loop below asks two of them per
