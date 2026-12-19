@@ -405,12 +405,12 @@ namespace
 
     // Every Venom Trap hit of the bench's first Road run on the build with the
     // diagnostic (tr-20261219-093646-1): where the bot stood, and the wall clock.
-    struct Hit
+    struct TrapHit
     {
         float x, y, z;
         long long t;
     };
-    Hit const kRun093646Hits[] = {
+    TrapHit const kRun093646Hits[] = {
         {421.8f, 53.5f, 266.5f, 1797670265859LL}, {421.0f, 50.0f, 267.7f, 1797670266368LL},
         {419.1f, 43.1f, 271.8f, 1797670270853LL}, {419.2f, 43.4f, 271.6f, 1797670270853LL},
         {419.4f, 43.6f, 271.4f, 1797670270853LL}, {419.1f, 43.0f, 271.8f, 1797670271364LL},
@@ -428,7 +428,7 @@ namespace
     // Does a statue whose box holds the hit (0.5yd of position slack: the line is
     // written a tick after the damage) burn at that moment, with the game clock
     // started `bootMs` (epoch) ago?
-    bool HitExplained(Hit const& h, long long bootMs, Rank const* ranks)
+    bool HitExplained(TrapHit const& h, long long bootMs, Rank const* ranks)
     {
         uint64_t const gameMs = static_cast<uint64_t>(h.t - bootMs);
         for (std::size_t i = 0; i < kRoadStatuesN; ++i)
@@ -477,7 +477,7 @@ TEST(DcStatueBreathTest, EveryHitOfTheBenchRunFallsInItsStatuesBurn)
         long long const boot = firstHit - 10'000'000LL - off;
         bool all = true;
         std::size_t boxed = 0;
-        for (Hit const& h : kRun093646Hits)
+        for (TrapHit const& h : kRun093646Hits)
         {
             bool inAny = false;
             for (std::size_t i = 0; i < kRoadStatuesN && !inAny; ++i)
