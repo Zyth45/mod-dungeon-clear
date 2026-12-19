@@ -4,6 +4,7 @@
  */
 
 #include "DcPullPlanner.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcStatueBreath.h"
 
 #include "Ai/Dungeon/DungeonClear/Util/DcFormation.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
@@ -1662,8 +1663,13 @@ void DcPullPlanner::MaintainScoutCamp(PlayerbotAI* botAI, AiObjectContext* ctx)
     if (std::optional<Position> trail = ComputeTrailCamp(botAI, setback, maxDrag))
     {
         Position const tankPos(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
-        if (campUnset ||
-            trail->GetExactDist2d(&tankPos) + 3.0f < camp.GetExactDist2d(&tankPos))
+        // Road's snake statues: never trail the camp into a breath on the stairs;
+        // the party would hold there (StayAtCamp and the pull outrank the vacate).
+        // The camp waits behind until the trail is clear again.
+        bool const trailInBreath = DcStatueBreath::IsInBreath(
+            bot, trail->GetPositionX(), trail->GetPositionY(), trail->GetPositionZ());
+        if (!trailInBreath && (campUnset ||
+            trail->GetExactDist2d(&tankPos) + 3.0f < camp.GetExactDist2d(&tankPos)))
         {
             camp = *trail;
             DC_PULL_TRACE("[DC:{}] scout: trailing camp -> ({:.1f},{:.1f},{:.1f}) "
