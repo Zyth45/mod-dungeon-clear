@@ -1157,6 +1157,16 @@ void DcTestRunJob::TickProvisioningRoster()
         UndoUnwantedGuild(bot, slot);
         if (_regear)
         {
+            // The self-found rule (AiPlayerbot.CoaSelfFound, up to its max level)
+            // makes the factory's equipment pass return at once, so a regear there
+            // logged "regeared" and sent the party in bare. Fail with the reason.
+            if (PlayerbotFactory::SelfFoundAt(bot->GetLevel()) || PlayerbotFactory::IsSelfFoundBot(bot))
+            {
+                FailSetup("regear cannot gear " + bot->GetName() + " (level " + std::to_string(bot->GetLevel()) +
+                          "): the self-found rule (AiPlayerbot.CoaSelfFound) bars equipping it; turn it off on "
+                          "the bench realm or drop regear");
+                return;
+            }
             DcBotProvisioning::Regear(bot, ITEM_QUALITY_EPIC);
             LOG_INFO("playerbots.dungeonclear", "TESTRUN {} regeared {} (level {}, epic)",
                      _record.runId, bot->GetName(), bot->GetLevel());
