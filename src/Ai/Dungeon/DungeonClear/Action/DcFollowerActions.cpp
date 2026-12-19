@@ -2013,6 +2013,65 @@ bool DungeonClearHealRepositionAction::Execute(Event /*event*/)
     return true;
 }
 
+bool DungeonClearRoadBreathHoldAction::Execute(Event /*event*/)
+{
+    if (bot->GetMapId() != DcStatueBreath::kMapRoad)
+        return false;
+    uint32 const now = getMSTime();
+    auto const release = [&](char const* why)
+    {
+        if (_since)
+            LOG_INFO("playerbots.dungeonclear", "[DC:{}] fight: on through the snake statues after {:.1f}s ({}) t={}",
+                     bot->GetName(), getMSTimeDiff(_since, now) / 1000.0f, why, DcStatueBreath::WallMs());
+        _since = 0;
+        return false;
+    };
+    if (_coolFrom && getMSTimeDiff(_coolFrom, now) < 10000)
+        return false;
+    _coolFrom = 0;
+    if (!bot->isMoving())
+        return false;  // standing still out of the boxes: cast on
+
+    Player* tank = AI_VALUE(Player*, DcKey::PartyTank);
+    Unit* goal = PlayerbotAI::IsHeal(bot) ? static_cast<Unit*>(tank)
+                                          : (bot->GetVictim() ? bot->GetVictim() : static_cast<Unit*>(tank));
+    if (!goal || goal == bot || !goal->IsInMap(bot))
+        return release("nothing to walk to");
+    struct P
+    {
+        float x, y, z;
+    };
+    P const route[] = {{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()},
+                       {goal->GetPositionX(), goal->GetPositionY(), goal->GetPositionZ()}};
+    std::vector<DcStatueBreath::Mouth> const& mouths = DcStatueBreath::Mouths();
+    std::vector<DcStatueBreath::Band> const bands = DcStatueBreath::BandsAlong(mouths.data(), mouths.size(), route, 2);
+    if (bands.empty() || bands.front().enter > 4.0f)
+        return release("no box ahead");
+
+    std::vector<DcStatueBreath::Rank> const& ranks = DcStatueBreath::Ranks();
+    uint32 const opens = DcStatueBreath::OpensInMs(bands, ranks.data(), DcStatueBreath::GameMs(), 0.0f,
+                                                   bot->GetSpeed(MOVE_RUN), DcStatueBreath::kFightHoldOpensMs);
+    float const tankPct = tank && tank->IsAlive() ? tank->GetHealthPct() : 0.0f;
+    uint32 const held = _since ? getMSTimeDiff(_since, now) : 0;
+    bool const attacked = !bot->getAttackers().empty();
+    if (!DcStatueBreath::HoldInFight(true, attacked, tankPct, opens, held))
+    {
+        if (held >= DcStatueBreath::kFightHoldMaxMs)
+            _coolFrom = now ? now : 1;
+        return release(opens == 0 ? "the box is clear" : attacked ? "attacked" : tankPct <= 40.0f ? "tank in danger"
+                       : held >= DcStatueBreath::kFightHoldMaxMs ? "held long enough" : "no window within 5s");
+    }
+    if (!_since)
+    {
+        _since = now ? now : 1;
+        LOG_INFO("playerbots.dungeonclear",
+                 "[DC:{}] fight: holding at a snake statue's box, clear in {:.1f}s (tank {:.0f}%) t={}",
+                 bot->GetName(), opens / 1000.0f, tankPct, DcStatueBreath::WallMs());
+    }
+    DcMovement::StopBot(bot, DcMovement::Stop::Hold);
+    return true;
+}
+
 bool DungeonClearRoadBreathVacateAction::Execute(Event /*event*/)
 {
     if (bot->GetMapId() != DcStatueBreath::kMapRoad)

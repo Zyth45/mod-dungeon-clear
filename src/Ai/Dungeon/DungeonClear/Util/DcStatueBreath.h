@@ -531,6 +531,30 @@ namespace DcStatueBreath
         return pair;
     }
 
+    // In how many ms (250ms steps, up to horizonMs) the file may set off and clear
+    // `bands`: 0 if now, UINT32_MAX if not within the horizon.
+    inline uint32_t OpensInMs(std::vector<Band> const& bands, Rank const* ranks, uint64_t gameMs, float fileLen,
+                              float speed, uint32_t horizonMs)
+    {
+        for (uint32_t d = 0; d <= horizonMs; d += 250)
+            if (ClearToGo(bands, ranks, gameMs + d, fileLen, speed))
+                return d;
+        return UINT32_MAX;
+    }
+
+    // In a fight, may a bot about to step into a box hold at its edge? Only when
+    // the box opens within 5s (the breath lasts 4.5s), the tank is not in danger
+    // (over 40%), nothing is hitting this bot, and it has not held 6s already.
+    // Otherwise it goes: helping the fight wins. The bench's 19-hit volley was
+    // four followers let through a breathing pair the moment the tank engaged.
+    inline constexpr uint32_t kFightHoldOpensMs = 5000;
+    inline constexpr uint32_t kFightHoldMaxMs = 6000;
+    inline bool HoldInFight(bool partyFighting, bool attacked, float tankPct, uint32_t opensInMs, uint32_t heldMs)
+    {
+        return partyFighting && !attacked && tankPct > 40.0f && opensInMs > 0 && opensInMs <= kFightHoldOpensMs &&
+               heldMs < kFightHoldMaxMs;
+    }
+
     // A bot's AI does not think while it casts: a cast begun or carried on in a
     // breath keeps the caster in it. Break it off, unless an ally is about to die
     // (under 20%) and the caster can take a few ticks (over 50%).

@@ -814,6 +814,22 @@ public:
 // blocked it fans the away-bearing around until one validates. MOVEMENT_COMBAT
 // priority so it overrides the bot's MoveChase / advance. Driven by
 // DungeonClearHazardVacateTrigger.
+// Road's snake statues, in a fight: stop a move into a box that breathes when it
+// opens within 5s (DcStatueBreath::HoldInFight). Fails (lets the tick go on) when
+// the bot stands still or the hold is not warranted.
+class DungeonClearRoadBreathHoldAction : public DcMovementAction
+{
+public:
+    DungeonClearRoadBreathHoldAction(PlayerbotAI* botAI) : DcMovementAction(botAI, "dungeon clear road breath hold")
+    {
+    }
+    bool Execute(Event event) override;
+
+private:
+    uint32 _since = 0;      // getMSTime() the hold began, 0 = not holding
+    uint32 _coolFrom = 0;   // after a 6s hold, none for 10s from here
+};
+
 // Road's snake statues: step to the nearest safe floor, preferring one that keeps
 // line of sight to whom the bot works on (the tank for a healer, its target
 // otherwise), and ride that move for at most 2s. See the trigger of the same name.

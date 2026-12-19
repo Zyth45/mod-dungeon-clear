@@ -303,6 +303,11 @@ namespace DcRel
     inline constexpr float IronHallSafeSpot       = 57.0f; // any role: off the BRD Iron Hall fire, stop to stop
     inline constexpr float HorStayAhead           = 56.0f; // any role: forward, with the party and out of his ring
     inline constexpr float HazardVacate           = 55.0f; // any role: clear an unfightable hazard's pulse
+    // ROAD TO THE OTHER SIDE ONLY, any member, BOTH engines: in a party fight, do
+    // not walk into a snake statue's box that breathes, if it opens within 5s.
+    // Under the way out (55), over every stock and DC mover that would carry the
+    // bot in. It only stops a move: a bot standing still keeps casting.
+    inline constexpr float RoadBreathHold         = 54.5f; // any role: hold at a breathing box's edge in a fight
     // Blackrock Depths' Lyceum only: any member but the tank, in a fight inside
     // the room, more than 15yd from the tank walks back to it. Above every mover
     // that would hold it out there — stock MoveChase / reach (~30), the reach-heal

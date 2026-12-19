@@ -645,6 +645,16 @@ public:
     bool IsActive() override;
 };
 
+// ROAD ONLY (map 937), every role, BOTH engines. In a party fight, out of every
+// box, a box of a snake statue lies within 4yd on the way to whom the bot works on
+// (DcStatueBreath::HoldInFight decides in the action).
+class DungeonClearRoadBreathHoldTrigger : public Trigger
+{
+public:
+    DungeonClearRoadBreathHoldTrigger(PlayerbotAI* botAI) : Trigger(botAI, "dungeon clear road breath hold", 1) {}
+    bool IsActive() override;
+};
+
 // HALLS OF REFLECTION ONLY (map 668), every role, BOTH engines. Fires while the
 // escape is running and THIS bot is either inside the Lich King's Remorseless
 // Winter ring or has fallen behind him along the path.

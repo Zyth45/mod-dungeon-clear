@@ -2300,6 +2300,14 @@ bool DungeonClearRoadBreathVacateTrigger::IsActive()
                                   UNIT_STATE_ROOT));
 }
 
+bool DungeonClearRoadBreathHoldTrigger::IsActive()
+{
+    if (!bot || bot->isDead() || bot->GetMapId() != DcStatueBreath::kMapRoad)
+        return false;
+    return DcSettings::GetBool(bot, "HazardVacate") && DcStatueBreath::PartyInCombat(bot) &&
+           !DcStatueBreath::IsInBreath(bot, 0.0f);
+}
+
 bool DungeonClearHazardVacateTrigger::IsActive()
 {
     if (!bot || bot->isDead())

@@ -330,6 +330,9 @@ void DungeonClearStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "dungeon clear road breath vacate",
         { NextAction("dungeon clear road breath vacate", DcRel::HazardVacate) }));
+    triggers.push_back(new TriggerNode(
+        "dungeon clear road breath hold",
+        { NextAction("dungeon clear road breath hold", DcRel::RoadBreathHold) }));
 
     // Halls of Reflection only: while the escape is running, step FORWARD out of
     // the Lich King's ring rather than radially away from it. Registered in BOTH
@@ -661,6 +664,9 @@ void DungeonClearCombatStrategy::InitTriggers(std::vector<TriggerNode*>& trigger
     triggers.push_back(new TriggerNode(
         "dungeon clear road breath vacate",
         { NextAction("dungeon clear road breath vacate", DcRel::HazardVacate) }));
+    triggers.push_back(new TriggerNode(
+        "dungeon clear road breath hold",
+        { NextAction("dungeon clear road breath hold", DcRel::RoadBreathHold) }));
 
     // Halls of Reflection only: while the escape is running, step FORWARD out of
     // the Lich King's ring rather than radially away from it. Registered in BOTH

@@ -11,6 +11,7 @@
 #include <fstream>
 #include <set>
 #include <sstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -598,6 +599,44 @@ TEST(DcStatueBreathTest, ACastInABreathIsBrokenOffUnlessAnAllyIsDying)
     EXPECT_FALSE(BreakCastInBreath(true, true, true, 80.0f));   // an ally dying, she can take it
     EXPECT_FALSE(BreakCastInBreath(true, false, false, 15.0f)); // out of the box: cast on
     EXPECT_FALSE(BreakCastInBreath(false, true, false, 15.0f)); // nothing to break
+}
+
+// The bench's 19-hit volley: four followers waiting at the bottom pair's edge,
+// let through the breath the moment the tank engaged above the stairs.
+TEST(DcStatueBreathTest, InAFightAFollowerHoldsAtABreathingBoxOnlyBriefly)
+{
+    Rank const ranks[] = {{3, 0}};
+    std::vector<Band> const bands = {{0, 2.0f, 8.0f}};
+    // Mid-burn (2s into the bottom level's 4.5s): it opens within 5s.
+    uint32_t const opens = OpensInMs(bands, ranks, 2000, 0.0f, 7.0f, kFightHoldOpensMs);
+    EXPECT_GT(opens, 0u);
+    EXPECT_LE(opens, kFightHoldOpensMs);
+    EXPECT_TRUE(HoldInFight(true, false, 90.0f, opens, 0));
+    EXPECT_FALSE(HoldInFight(true, true, 90.0f, opens, 0));      // hit: fight back
+    EXPECT_FALSE(HoldInFight(true, false, 35.0f, opens, 0));     // the tank needs help
+    EXPECT_FALSE(HoldInFight(true, false, 90.0f, opens, 6000));  // held long enough
+    EXPECT_FALSE(HoldInFight(false, false, 90.0f, opens, 0));    // no fight: the crossing gate's job
+    // Clear now: go.
+    EXPECT_EQ(OpensInMs(bands, ranks, 10000, 0.0f, 7.0f, kFightHoldOpensMs), 0u);
+    EXPECT_FALSE(HoldInFight(true, false, 90.0f, 0, 0));
+}
+
+// Registered in both engines next to the way out, like it.
+TEST(DcStatueBreathTest, TheFightHoldIsRegisteredInBothEngines)
+{
+    std::string here = __FILE__;
+    for (char& c : here)
+        if (c == '\\')
+            c = '/';
+    std::ifstream in(here.substr(0, here.rfind("/t/")) + "/src/Ai/Dungeon/DungeonClear/Strategy/DungeonClearStrategy.cpp",
+                     std::ios::binary);
+    ASSERT_TRUE(in.good());
+    std::string const text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::size_t n = 0;
+    for (std::size_t at = text.find("\"dungeon clear road breath hold\", DcRel::RoadBreathHold"); at != std::string::npos;
+         at = text.find("\"dungeon clear road breath hold\", DcRel::RoadBreathHold", at + 1))
+        ++n;
+    EXPECT_EQ(n, 2u);
 }
 
 // The way out of a breath must run whoever owns the generic ground hazards: CoA

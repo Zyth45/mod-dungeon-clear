@@ -54,6 +54,7 @@ public:
         creators["dungeon clear heal reposition"] = &DungeonClearTriggerContext::heal_reposition;
         creators["dungeon clear hazard vacate"] = &DungeonClearTriggerContext::hazard_vacate;
         creators["dungeon clear road breath vacate"] = &DungeonClearTriggerContext::road_breath_vacate;
+        creators["dungeon clear road breath hold"] = &DungeonClearTriggerContext::road_breath_hold;
         creators["dungeon clear hor stay ahead"] = &DungeonClearTriggerContext::hor_stay_ahead;
         creators["dungeon clear iron hall safe spot"] = &DungeonClearTriggerContext::iron_hall_safe_spot;
         creators["dungeon clear lyceum close up"] = &DungeonClearTriggerContext::lyceum_close_up;
@@ -121,6 +122,7 @@ private:
     static Trigger* heal_reposition(PlayerbotAI* ai) { return new DungeonClearHealRepositionTrigger(ai); }
     static Trigger* hazard_vacate(PlayerbotAI* ai) { return new DungeonClearHazardVacateTrigger(ai); }
     static Trigger* road_breath_vacate(PlayerbotAI* ai) { return new DungeonClearRoadBreathVacateTrigger(ai); }
+    static Trigger* road_breath_hold(PlayerbotAI* ai) { return new DungeonClearRoadBreathHoldTrigger(ai); }
     static Trigger* hor_stay_ahead(PlayerbotAI* ai) { return new DungeonClearHorStayAheadTrigger(ai); }
     static Trigger* iron_hall_safe_spot(PlayerbotAI* ai) { return new DungeonClearIronHallSafeSpotTrigger(ai); }
     static Trigger* lyceum_close_up(PlayerbotAI* ai) { return new DungeonClearLyceumCloseUpTrigger(ai); }
