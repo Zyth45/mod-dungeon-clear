@@ -639,6 +639,59 @@ TEST(DcStatueBreathTest, TheFightHoldIsRegisteredInBothEngines)
     EXPECT_EQ(n, 2u);
 }
 
+// Exe bench, Road run 1 with the crossing gate: three followers let through on
+// "crossing now" were caught 3.7s (two) and 4.7s (one) later in the third flight's
+// middle box, 26-32yd behind the tank. Each case: the box along the bot's line to
+// the tank, and when its burn began after the go. The full-speed reckoning let
+// them go; the follower's reckoning holds them.
+TEST(DcStatueBreathTest, AFollowerIsReckonedSlowerThanItsRunSpeed)
+{
+    Rank const ranks[] = {{3, 1}};  // a middle pair: burns 5.5s to 10s of the cycle
+    struct Case
+    {
+        float enter, exit;
+        uint32_t burnAfterMs;
+    };
+    Case const cases[] = {{15.0f, 21.0f, 3700}, {14.5f, 20.5f, 3700}, {13.0f, 20.0f, 3700}};
+    for (Case const& c : cases)
+    {
+        std::vector<Band> const bands = {{0, c.enter, c.exit}};
+        uint64_t const go = 5500 - c.burnAfterMs;
+        EXPECT_TRUE(ClearToGo(bands, ranks, go, 0.0f, 7.0f)) << c.enter << ": the old reckoning let it go";
+        EXPECT_FALSE(ClearToGo(bands, ranks, go, 0.0f, 7.0f * kFollowerSpeedShare, kFollowerMarginMs))
+            << c.enter << ": the follower's reckoning holds it";
+    }
+}
+
+// The slower reckoning must not close the window: the first flight crossed whole
+// still has a moment every cycle, for a lone follower and for a 24yd file.
+TEST(DcStatueBreathTest, TheSlowerReckoningStillLeavesAWindowEveryCycle)
+{
+    Rank ranks[kRoadStatuesN];
+    for (std::size_t i = 0; i < kRoadStatuesN; ++i)
+        ranks[i] = RankOf(kRoadStatues, kRoadStatuesN, i);
+    struct P
+    {
+        float x, y, z;
+    };
+    P const route[] = {{425.0f, 60.0f, 266.0f}, {415.5f, 31.0f, 284.0f}};
+    std::vector<Band> const bands = BandsAlong(kRoadStatues, kRoadStatuesN, route, 2);
+    ASSERT_GE(bands.size(), 4u);
+    for (float file : {0.0f, 24.0f})
+        for (uint64_t start = 0; start < 22500; start += 1500)
+            EXPECT_TRUE(ClearSometime(bands, ranks, start, file, 7.0f * kFollowerSpeedShare, kFollowerMarginMs))
+                << "file " << file << " from " << start;
+}
+
+// The tank's 25s give-up counts time at the box's edge only: a 10s loot in the
+// middle of a wait (no poll) pushes the start on.
+TEST(DcStatueBreathTest, AWaitDoesNotCountTheTimeNobodyAskedIt)
+{
+    EXPECT_EQ(WaitStartAfterGap(1000, 500), 1000u);     // polled as usual
+    EXPECT_EQ(WaitStartAfterGap(1000, 3000), 1000u);
+    EXPECT_EQ(WaitStartAfterGap(1000, 10000), 10000u);  // a 10s loot: 9s off
+}
+
 // The way out of a breath must run whoever owns the generic ground hazards: CoA
 // Combat's guard (A5) has no entry for Road's statues, and with it built in every
 // node under `#if !DC_MODULE_OWNS_GROUND_HAZARDS` is compiled out. Read the

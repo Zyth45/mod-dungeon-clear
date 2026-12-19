@@ -495,10 +495,10 @@ namespace DcStatueBreath
     // Is there a moment within one cycle from `gameMs` (250ms steps) when the
     // file could set off and clear `bands`?
     inline bool ClearSometime(std::vector<Band> const& bands, Rank const* ranks, uint64_t gameMs, float fileLen,
-                              float speed)
+                              float speed, uint32_t marginMs = 500)
     {
         for (uint32_t d = 0; d < 22500 + 2 * kTrapSlotMs; d += 250)
-            if (ClearToGo(bands, ranks, gameMs + d, fileLen, speed))
+            if (ClearToGo(bands, ranks, gameMs + d, fileLen, speed, marginMs))
                 return true;
         return false;
     }
@@ -510,7 +510,7 @@ namespace DcStatueBreath
     // never clears for this file, only the first pair (the boxes at its level),
     // crossing the flight in two goes.
     inline std::vector<Band> GateBands(std::vector<Band> const& bands, Mouth const* mouths, Rank const* ranks,
-                                       uint64_t gameMs, float fileLen, float speed)
+                                       uint64_t gameMs, float fileLen, float speed, uint32_t marginMs = 500)
     {
         if (bands.empty())
             return bands;
@@ -526,7 +526,7 @@ namespace DcStatueBreath
             if (ranks[b.mouth].level == ranks[bands.front().mouth].level)
                 pair.push_back(b);
         }
-        if (ClearSometime(flight, ranks, gameMs, fileLen, speed))
+        if (ClearSometime(flight, ranks, gameMs, fileLen, speed, marginMs))
             return flight;
         return pair;
     }
@@ -553,6 +553,22 @@ namespace DcStatueBreath
     {
         return partyFighting && !attacked && tankPct > 40.0f && opensInMs > 0 && opensInMs <= kFightHoldOpensMs &&
                heldMs < kFightHoldMaxMs;
+    }
+
+    // A follower let through does not walk off at once at full run speed: it
+    // reacts on its next think, then rides the follow's formation and the stairs.
+    // On the bench, three followers set off on "crossing now" were caught 3.7 to
+    // 4.7s later in a box the full-speed reckoning had them out of. Reckon them at
+    // 70% of the run speed with a 1s margin each side.
+    inline constexpr float kFollowerSpeedShare = 0.7f;
+    inline constexpr uint32_t kFollowerMarginMs = 1000;
+
+    // A wait the caller did not poll for a while (the party looted, another action
+    // held the bot) is not waiting time: shift its start by the unpolled gap beyond
+    // 3s, so the 25s give-up counts only time spent at the box's edge.
+    inline uint32_t WaitStartAfterGap(uint32_t since, uint32_t lastPollGapMs)
+    {
+        return lastPollGapMs > 3000 ? since + (lastPollGapMs - 1000) : since;
     }
 
     // A bot's AI does not think while it casts: a cast begun or carried on in a
@@ -628,7 +644,8 @@ namespace DcStatueBreath
     // bands `bands` (on Mouths()). Logs the start and end of each wait; never more
     // than kMaxCrossWaitMs, then a 30s cool-down; once it sets off, no new wait until
     // the file is through the last band. `who` names the caller in the log.
-    bool HoldForBreath(Player* bot, std::vector<Band> const& bands, float fileLen, bool gathered, char const* who);
+    bool HoldForBreath(Player* bot, std::vector<Band> const& bands, float fileLen, bool gathered, char const* who,
+                       bool follower = false);
     // Live: is `bot` or any group member on its map in a fight? (no waiting then)
     bool PartyInCombat(Player* bot);
     // Live: the file behind the tank: how far its farthest living member is, and

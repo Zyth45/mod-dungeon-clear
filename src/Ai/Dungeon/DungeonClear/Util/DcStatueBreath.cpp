@@ -70,19 +70,24 @@ namespace DcStatueBreath
         return false;
     }
 
-    bool HoldForBreath(Player* bot, std::vector<Band> const& bands, float fileLen, bool gathered, char const* who)
+    bool HoldForBreath(Player* bot, std::vector<Band> const& bands, float fileLen, bool gathered, char const* who,
+                       bool follower)
     {
         struct Gate
         {
             uint32 since = 0;          // getMSTime() the wait began, 0 = not waiting
             uint32 freeFrom = 0;       // no new wait before...
             uint32 freeForMs = 0;      // ...this long after freeFrom
+            uint32 lastPoll = 0;       // getMSTime() of the last call
         };
         static std::mutex lock;
         static std::unordered_map<ObjectGuid, Gate> gates;
         uint32 const now = getMSTime();
         std::lock_guard<std::mutex> guard(lock);
         Gate& g = gates[bot->GetGUID()];
+        if (g.since && g.lastPoll)
+            g.since = WaitStartAfterGap(g.since, getMSTimeDiff(g.lastPoll, now));
+        g.lastPoll = now;
         if (bands.empty())
         {
             g.since = 0;
@@ -92,12 +97,13 @@ namespace DcStatueBreath
             return false;
         g.freeForMs = 0;
 
-        float const speed = bot->GetSpeed(MOVE_RUN);
+        float const speed = bot->GetSpeed(MOVE_RUN) * (follower ? kFollowerSpeedShare : 1.0f);
+        uint32 const margin = follower ? kFollowerMarginMs : 500;
         std::vector<Rank> const& ranks = Ranks();
         uint64_t const gameNow = GameMs();
         std::vector<Band> const gate =
-            GateBands(bands, Mouths().data(), ranks.data(), gameNow, fileLen, speed);
-        bool const clear = ClearToGo(gate, ranks.data(), gameNow, fileLen, speed);
+            GateBands(bands, Mouths().data(), ranks.data(), gameNow, fileLen, speed, margin);
+        bool const clear = ClearToGo(gate, ranks.data(), gameNow, fileLen, speed, margin);
         uint32 const waited = g.since ? getMSTimeDiff(g.since, now) : 0;
         CrossGate const verdict = CrossingGate(clear, gathered, waited);
         if (verdict == CrossGate::Wait)

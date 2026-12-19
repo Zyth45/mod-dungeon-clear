@@ -441,7 +441,7 @@ bool DungeonClearFollowTankAction::Execute(Event /*event*/)
             // only volley after the gate).
             if (!bands.empty() && bands.front().enter > 4.0f)
                 bands.clear();
-            if (DcStatueBreath::HoldForBreath(bot, bands, 0.0f, true, "follow-tank"))
+            if (DcStatueBreath::HoldForBreath(bot, bands, 0.0f, true, "follow-tank", /*follower=*/true))
             {
                 DcMovement::StopBot(bot, DcMovement::Stop::Hold);
                 return true;
