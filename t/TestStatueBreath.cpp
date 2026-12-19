@@ -357,6 +357,34 @@ TEST(DcStatueBreathTest, AHealerStandingStillBetweenTwoStatuesStepsOut)
     EXPECT_FALSE(VacateBreath(false, false, false, true, true));
 }
 
+// Road on the bench, after the exit landed: the big volleys hit the four followers
+// at once, standing on ONE point (run 081431-2: three of them at (417.0, 33.3)
+// on the first flight; run 083418-3: all four at (373.6, -51.8) on the second).
+// One point for all is the scout-lag crumb behind the stopped tank. A hold point in
+// a breath is moved to safe floor, clear of every box; a clear one is kept.
+TEST(DcStatueBreathTest, TheFollowersHoldPointBehindAStoppedTankIsNeverInABreath)
+{
+    struct Case { Mouth const* m; std::size_t n; float x, y, z; };
+    for (Case const& c : {Case{kFlight1, kFlight1N, 417.0f, 33.3f, 277.3f},
+                          Case{kFlight2, kFlight2N, 373.6f, -51.8f, 291.1f}})
+    {
+        ASSERT_TRUE(InAnyBreath(c.m, c.n, c.x, c.y, c.z, 0.0f)) << c.x << "," << c.y;
+        float x = c.x, y = c.y, z = c.z;
+        EXPECT_EQ(SafeHoldFrom(c.m, c.n, x, y, z, kFlat), HoldPoint::Moved) << c.x << "," << c.y;
+        EXPECT_FALSE(InAnyBreath(c.m, c.n, x, y, z, 0.0f)) << "moved to " << x << "," << y;
+        EXPECT_LT(std::hypot(x - c.x, y - c.y), 15.0f) << "a short step, not across the stairs";
+    }
+    // Clear ground is kept as it is.
+    float x = 400.0f, y = 80.0f, z = 266.0f;
+    ASSERT_FALSE(InAnyBreath(kFlight1, kFlight1N, x, y, z, 0.0f));
+    EXPECT_EQ(SafeHoldFrom(kFlight1, kFlight1N, x, y, z, kFlat), HoldPoint::Keep);
+    EXPECT_EQ(x, 400.0f);
+    // No safe floor anywhere near: not held there.
+    auto const noFloor = [](float, float, float, float&) { return false; };
+    x = 373.6f; y = -51.8f; z = 291.1f;
+    EXPECT_EQ(SafeHoldFrom(kFlight2, kFlight2N, x, y, z, noFloor), HoldPoint::NoHold);
+}
+
 // The way out of a breath must run whoever owns the generic ground hazards: CoA
 // Combat's guard (A5) has no entry for Road's statues, and with it built in every
 // node under `#if !DC_MODULE_OWNS_GROUND_HAZARDS` is compiled out. Read the

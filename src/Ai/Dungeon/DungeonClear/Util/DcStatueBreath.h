@@ -296,6 +296,30 @@ namespace DcStatueBreath
     }
 
     // A follower's camp slot during a pull.
+    // A point a follower is told to hold on (the scout-lag crumb behind a stopped
+    // tank, the same for every follower): kept when clear of every breath, else
+    // moved to the nearest safe floor from it, else not held at all. The bench's
+    // volleys hit the four followers standing on ONE point of the stairs.
+    enum class HoldPoint
+    {
+        Keep,
+        Moved,
+        NoHold,
+    };
+    template <typename Ground>
+    HoldPoint SafeHoldFrom(Mouth const* mouths, std::size_t n, float& x, float& y, float& z, Ground&& ground)
+    {
+        if (!InAnyBreath(mouths, n, x, y, z, 0.0f))
+            return HoldPoint::Keep;
+        std::vector<SafePoint> const safe = SafePointsFrom(mouths, n, x, y, z, ground);
+        if (safe.empty())
+            return HoldPoint::NoHold;
+        x = safe.front().x;
+        y = safe.front().y;
+        z = safe.front().z;
+        return HoldPoint::Moved;
+    }
+
     enum class CampSlot
     {
         Slot,       // clear: hold on it as usual
@@ -334,6 +358,9 @@ namespace DcStatueBreath
     // the navmesh floor's height (see SafePointsFrom).
     std::vector<SafePoint> SafePoints(Player* bot);
     std::vector<SafePoint> SafePoints(Player* bot, float x, float y, float z);
+
+    // Live SafeHoldFrom on the bot's map: `p` is kept, moved, or not to be held.
+    HoldPoint SafeHold(Player* bot, Position& p);
 
     // Live: is a body at (cx,cy,cz) near enough the statues for the rezzer to care?
     bool NearTheStatues(Player* bot, float cx, float cy, float cz, float range);

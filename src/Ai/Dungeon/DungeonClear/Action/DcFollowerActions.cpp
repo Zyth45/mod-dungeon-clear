@@ -637,8 +637,14 @@ bool DungeonClearFollowTankAction::Execute(Event /*event*/)
         // ground they actually use. Probing here bought a second full Detour query
         // per follower per tick whose answer was thrown away.
         Position trailPoint;
+        // Road's snake statues: the crumb is the SAME point for every follower,
+        // and on the stairs it can sit in a breath: the whole party then waits in
+        // it and takes the volley together. Hold on the nearest safe floor from it
+        // instead, never gliding the crumbs into the box; with none, no hold here.
+        DcStatueBreath::HoldPoint roadHold = DcStatueBreath::HoldPoint::Keep;
         if (DcLeaderSignal::GetLeaderScoutTrailPoint(bot, lag, trailPoint,
-                                                     /*probeReachable=*/false))
+                                                     /*probeReachable=*/false) &&
+            (roadHold = DcStatueBreath::SafeHold(bot, trailPoint)) != DcStatueBreath::HoldPoint::NoHold)
         {
             // ARRIVAL HOLD. The hold gate above measures STRAIGHT-LINE distance to
             // the tank (toTank <= lag), but the trail point is the crumb at `lag`
@@ -667,9 +673,21 @@ bool DungeonClearFollowTankAction::Execute(Event /*event*/)
             // glide in flight alone so it chains seamlessly instead of relaunching
             // (and stuttering) every tick, then ride the whole crumb window as ONE
             // continuous spline rather than the per-crumb single-point MoveTo below.
-            if (TrailSplineRunning(bot))
+            if (roadHold == DcStatueBreath::HoldPoint::Moved)
+            {
+                if (DcMoveTo(bot->GetMapId(), trailPoint.GetPositionX(), trailPoint.GetPositionY(),
+                             trailPoint.GetPositionZ(), false, false, /*normal_only=*/true))
+                {
+                    DC_PULL_DEBUG("[DC:{}] scout-lag: the crumb is in a snake statue's breath -> "
+                                  "holding on safe floor ({:.1f},{:.1f},{:.1f})", bot->GetName(),
+                                  trailPoint.GetPositionX(), trailPoint.GetPositionY(),
+                                  trailPoint.GetPositionZ());
+                    return true;
+                }
+            }
+            else if (TrailSplineRunning(bot))
                 return true;
-            if (IssueTrailGlide(botAI, bot, lag))
+            else if (IssueTrailGlide(botAI, bot, lag))
             {
                 DC_PULL_DEBUG("[DC:{}] scout-lag: gliding tank's centered breadcrumbs "
                               "(was {:.1f}yd behind, lag {:.1f})",
@@ -684,7 +702,9 @@ bool DungeonClearFollowTankAction::Execute(Event /*event*/)
             // that walks the follower to the crumb, so it re-resolves with the
             // reachability / zone-line gate on (falling back to a farther-back
             // crumb when the exact-lag point is across a seam, exactly as before).
-            if (DcLeaderSignal::GetLeaderScoutTrailPoint(bot, lag, trailPoint) &&
+            if (roadHold == DcStatueBreath::HoldPoint::Keep &&
+                DcLeaderSignal::GetLeaderScoutTrailPoint(bot, lag, trailPoint) &&
+                DcStatueBreath::SafeHold(bot, trailPoint) == DcStatueBreath::HoldPoint::Keep &&
                 DcMoveTo(bot->GetMapId(), trailPoint.GetPositionX(),
                        trailPoint.GetPositionY(), trailPoint.GetPositionZ(),
                        false, false, /*normal_only=*/true))

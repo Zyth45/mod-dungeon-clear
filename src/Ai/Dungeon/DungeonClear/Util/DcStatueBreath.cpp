@@ -97,6 +97,17 @@ namespace DcStatueBreath
         };
     }
 
+    HoldPoint SafeHold(Player* bot, Position& p)
+    {
+        if (!IsInBreath(bot, p.GetPositionX(), p.GetPositionY(), p.GetPositionZ(), 0.0f))
+            return HoldPoint::Keep;
+        std::vector<SafePoint> const safe = SafePoints(bot, p.GetPositionX(), p.GetPositionY(), p.GetPositionZ());
+        if (safe.empty())
+            return HoldPoint::NoHold;
+        p.Relocate(safe.front().x, safe.front().y, safe.front().z);
+        return HoldPoint::Moved;
+    }
+
     std::vector<SafePoint> SafePoints(Player* bot, float x, float y, float z)
     {
         if (!bot || bot->GetMapId() != kMapRoad)
