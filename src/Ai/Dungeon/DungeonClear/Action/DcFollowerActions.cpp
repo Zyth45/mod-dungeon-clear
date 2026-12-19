@@ -2593,7 +2593,7 @@ bool DungeonClearRezPartyAction::Execute(Event /*event*/)
         {
             DC_PULL_TRACE("[DC:{}] rez party: {}'s body is by the snake statues and no clear cast "
                           "point is in range -> waiting on safe ground", bot->GetName(), target->GetName());
-            if (DcStatueBreath::IsInBreath(bot, DcStatueBreath::kRimMargin) && !bot->isMoving())
+            if (DcStatueBreath::IsInBreath(bot, 0.0f) && !bot->isMoving())
                 for (DcStatueBreath::SafePoint const& q : DcStatueBreath::SafePoints(bot))
                     if (DcMoveTo(bot->GetMapId(), q.x, q.y, q.z, false, false, /*normal_only*/ true))
                         break;

@@ -334,16 +334,15 @@ TEST(DcStatueBreathTest, InAFightEveryBotStepsOutOfTheBreath)
     EXPECT_FALSE(VacateInFight(false, true, true, true));
 }
 
-TEST(DcStatueBreathTest, AHealerStandingAtTheRimBetweenTwoStatuesStepsOut)
+TEST(DcStatueBreathTest, AHealerStandingStillBetweenTwoStatuesStepsOut)
 {
     // The bench's second death, on the third flight: a healer out of combat,
     // standing still at (321.3, -167.7) between the statues at (314.0, -161.0)
-    // and (332.1, -169.4), hit three times in two seconds. 3.05yd off the first
-    // statue's axis: outside the bare box, inside the rim.
-    float const mx = 314.0f, my = -161.0f, mz = 337.24f, o = 5.847f;
-    float const px = 321.3f, py = -167.7f, pz = 333.0f;
-    EXPECT_FALSE(InBreath(mx, my, mz, o, px, py, pz, 0.0f));
-    EXPECT_TRUE(InBreath(mx, my, mz, o, px, py, pz, kRimMargin));
+    // and (332.1, -169.4), hit three times in two seconds: inside both boxes
+    // (2.81yd and 2.86yd off the axes, of 3.0), so the guards saw her; nothing
+    // that runs while a bot stands still out of a fight acted on it.
+    EXPECT_TRUE(InBreath(314.017f, -161.015f, 337.24f, 5.847f, 321.434f, -167.569f, 333.0f, 0.0f));
+    EXPECT_TRUE(InBreath(332.126f, -169.393f, 337.24f, 2.734f, 321.276f, -167.824f, 333.0f, 0.0f));
     // Standing still out of a fight: steps out. Crossing with the party: left to
     // the follow guard. In a fight: steps out, moving or not.
     EXPECT_TRUE(VacateBreath(true, false, /*moving*/ false, true, true));

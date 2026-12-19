@@ -42,11 +42,6 @@ namespace DcStatueBreath
     // Margin added to the box when deciding where to STOP, so a bot does not settle
     // on the rim and drift back in. Crossing is judged on the bare box.
     inline constexpr float kStopMargin = 1.5f;
-    // A bot standing still at the rim is hit too: the bench's second death stood
-    // 3.05yd off one statue's axis (the box says 3.0), between two statues, and
-    // took three hits in two seconds. Every check made on a bot that stays put
-    // (rest, top-off, stand and heal, the vacate) counts the rim in.
-    inline constexpr float kRimMargin = 1.0f;
 
     // Pure geometry, the core's CheckTrapBreath without the sight test: is (px,py,pz)
     // in the breath of a trap at (mx,my,mz) facing `o`? `margin` widens the box on
