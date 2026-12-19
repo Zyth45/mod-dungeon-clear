@@ -84,6 +84,7 @@
 #include "TestRun/DcSelfFoundPlanner.h"
 #include "DcStrategyGate.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPetStance.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcStatueBreath.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcBreathGuard.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcLeaderSignal.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPlayerLed.h"
@@ -742,6 +743,38 @@ public:
             return;
         if (Player* player = attacker->ToPlayer())
             DcLeaderSignal::NoteLeaderHit(player);
+    }
+};
+
+// Road diagnostic: one line per Venom Trap hit on a player (the snake statues,
+// creature 162975), with the wall-clock ms the combat logs use, so a volley can
+// be matched to where each bot stood and what it was doing. Off map 937 it costs
+// one compare per hit.
+class DungeonClearRoadTrapDiagScript : public UnitScript
+{
+public:
+    DungeonClearRoadTrapDiagScript()
+        : UnitScript("DungeonClearRoadTrapDiagScript", true, {
+            UNITHOOK_ON_DAMAGE
+        }) {}
+
+    void OnDamage(Unit* attacker, Unit* victim, uint32& damage) override
+    {
+        if (!attacker || !victim || attacker->GetMapId() != DcStatueBreath::kMapRoad)
+            return;
+        Creature const* statue = attacker->ToCreature();
+        Player* const player = victim->ToPlayer();
+        if (!statue || !player || statue->GetEntry() != DcStatueBreath::kTrapEntry)
+            return;
+        Player* const tank = DcLeaderSignal::FindLeaderTank(player);
+        LOG_INFO("playerbots.dungeonclear",
+                 "[DC:{}] venom trap hit {} at ({:.1f},{:.1f},{:.1f}) t={} combat={} moving={} sitting={} "
+                 "casting={} tank={:.1f}yd boxed={}", player->GetName(), damage, player->GetPositionX(),
+                 player->GetPositionY(), player->GetPositionZ(), DcStatueBreath::WallMs(),
+                 player->IsInCombat() ? 1 : 0, player->isMoving() ? 1 : 0, player->IsSitState() ? 1 : 0,
+                 player->IsNonMeleeSpellCast(false) ? 1 : 0,
+                 tank && tank != player && tank->IsInMap(player) ? player->GetExactDist(tank) : -1.0f,
+                 DcStatueBreath::IsInBreath(player, 0.0f) ? 1 : 0);
     }
 };
 
@@ -1455,6 +1488,7 @@ void AddSC_dungeon_clear_module()
     new DungeonClearSpectatorPlayerScript();
     new DungeonClearSpectatorDeathGuardScript();
     new DungeonClearLeaderFirstHitScript();
+    new DungeonClearRoadTrapDiagScript();
     new DungeonClearReaperScript();
     new DungeonClearZfStraySummonScript();
     new DungeonClearStratFallenCritterScript();

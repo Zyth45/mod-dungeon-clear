@@ -2038,10 +2038,10 @@ bool DungeonClearRoadBreathVacateAction::Execute(Event /*event*/)
             _fleeSetAtMs = now;
             LOG_INFO("playerbots.dungeonclear",
                      "[DC:{}] {} in a snake statue's breath at ({:.1f},{:.1f},{:.1f}) -> "
-                     "stepping out to ({:.1f},{:.1f},{:.1f}){}", bot->GetName(),
+                     "stepping out to ({:.1f},{:.1f},{:.1f}){} t={}", bot->GetName(),
                      bot->IsInCombat() ? "fighting" : "standing", bot->GetPositionX(),
                      bot->GetPositionY(), bot->GetPositionZ(), p.x, p.y, p.z,
-                     pass == 1 ? " (no line of sight kept)" : "");
+                     pass == 1 ? " (no line of sight kept)" : "", DcStatueBreath::WallMs());
             return true;
         }
     return false;

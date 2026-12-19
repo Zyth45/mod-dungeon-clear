@@ -6,6 +6,7 @@
 #ifndef _PLAYERBOT_DCSTATUEBREATH_H
 #define _PLAYERBOT_DCSTATUEBREATH_H
 
+#include <chrono>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -35,6 +36,15 @@ namespace DcStatueBreath
 {
     inline constexpr uint32_t kMapRoad = 937;
     inline constexpr uint32_t kTrapEntry = 162975;
+
+    // Wall-clock ms since the epoch, the clock of the combat logs' "t": Road's log
+    // lines carry it so a volley can be matched to them.
+    inline long long WallMs()
+    {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(
+                   std::chrono::system_clock::now().time_since_epoch())
+            .count();
+    }
     inline constexpr float kReach = 11.0f;     // TrapReach
     inline constexpr float kHalfWidth = 3.0f;  // TrapHalfWidth
     inline constexpr float kMaxDrop = 8.0f;    // TrapMaxDrop: player up to 8yd below the mouth
