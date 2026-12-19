@@ -779,6 +779,18 @@ public:
                  // the defaults DC reads its wave with (a GM command changed them?).
                  DcStatueBreath::AnyBurningOver(player->GetPositionX(), player->GetPositionY(),
                                                 player->GetPositionZ(), 700) ? "ok" : "MISMATCH");
+
+        // A bot's AI does not think while it casts: a healer chaining heals in a
+        // box stays there tick after tick (the bench lost one so). A hit in the
+        // box breaks the cast off, so its next thought is the way out (55, over
+        // every heal).
+        if (GET_PLAYERBOT_AI(player) && player->IsNonMeleeSpellCast(false, false, true) &&
+            DcStatueBreath::IsInBreath(player, 0.0f))
+        {
+            player->InterruptNonMeleeSpells(false);
+            LOG_INFO("playerbots.dungeonclear", "[DC:{}] breaking off a cast in a snake statue's breath t={}",
+                     player->GetName(), DcStatueBreath::WallMs());
+        }
     }
 };
 

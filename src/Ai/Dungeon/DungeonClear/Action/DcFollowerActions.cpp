@@ -2071,6 +2071,16 @@ bool DungeonClearRoadBreathVacateAction::Execute(Event /*event*/)
                      pass == 1 ? " (no line of sight kept)" : "", DcStatueBreath::WallMs());
             return true;
         }
+    // No way out: say so (once every 5s), or the bot just stands in the breath
+    // with nothing in the log to tell why.
+    if (getMSTimeDiff(_noExitLoggedMs, now) >= 5000 || !_noExitLoggedMs)
+    {
+        _noExitLoggedMs = now ? now : 1;
+        LOG_INFO("playerbots.dungeonclear",
+                 "[DC:{}] in a snake statue's breath at ({:.1f},{:.1f},{:.1f}): no way out ({} safe point(s), "
+                 "every one refused by the mover) t={}", bot->GetName(), bot->GetPositionX(),
+                 bot->GetPositionY(), bot->GetPositionZ(), points.size(), DcStatueBreath::WallMs());
+    }
     return false;
 }
 

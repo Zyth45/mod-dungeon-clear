@@ -830,6 +830,7 @@ private:
     Position _fleeTo;
     bool     _fleeToValid = false;
     uint32   _fleeSetAtMs = 0;
+    uint32   _noExitLoggedMs = 0;  // the last "no way out" line (one per 5s)
 };
 
 class DungeonClearHazardVacateAction : public DcMovementAction
