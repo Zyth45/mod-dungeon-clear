@@ -68,6 +68,8 @@
 #include "RandomPlayerbotMgr.h"
 #include "Spell.h"
 #include "SpellInfo.h"
+#include "Config.h"
+#include "TestRun/DcTestComp.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRealRunTracker.h"
 #include <cstring>
@@ -454,6 +456,12 @@ public:
         // The one tunable a reload CANNOT apply: say so rather than leaving an
         // admin to wonder why the module is still running (or still absent).
         DcModule::WarnIfConfDiffersFromLatch();
+        // Warcraft Reborn bars some classes' tank tree for every bot (the death
+        // knight by default): the comp draws (test runs, queue fills, the lab)
+        // must never hand that class the tank seat. Off Reborn: nothing barred.
+        bool const reborn = sConfigMgr->GetOption<std::string>("CoA.ClassModel", "coa", false) == "wcr";
+        DcTestComp::SetNoTankClasses(
+            reborn ? sConfigMgr->GetOption<std::string>("AiPlayerbot.CoaWcrNoTankClasses", "6", false) : "");
     }
 
 private:
