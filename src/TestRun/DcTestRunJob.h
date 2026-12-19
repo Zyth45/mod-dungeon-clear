@@ -142,6 +142,7 @@ public:
         ObjectGuid guid;
         std::string name;   // as typed, for log/refusal messages
         char const* role;   // "tank" | "heal" | "dps"
+        int wcrSpec = -1;   // party= "Name:N": `wcr spec N` before the run
     };
 
     // Factory for a roster run: the five slots are given, not drawn. Differs
@@ -256,6 +257,7 @@ private:
         // named in a refusal before its character has ever been resolved to a
         // Player (the pool path reads the name off the resolved bot instead).
         std::string rosterName;
+        int wcrSpec = -1;  // see RosterEntry
         // The character's guild as of BEFORE the run logged it in, so an
         // unwanted join can be detected and undone. See UndoUnwantedGuild.
         uint32 guildBefore = 0;

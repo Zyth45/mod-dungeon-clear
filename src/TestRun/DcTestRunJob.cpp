@@ -658,6 +658,7 @@ std::unique_ptr<DcTestRunJob> DcTestRunJob::CreateFromRoster(Player* gm,
         s.guid = e.guid;
         s.role = e.role;
         s.rosterName = e.name;
+        s.wcrSpec = e.wcrSpec;
         // Snapshot the guild BEFORE the login: stock playerbots guilds a guildless
         // bot on login, and this is the only moment the original state is knowable.
         s.guildBefore = sCharacterCache->GetCharacterGuildIdByGuid(e.guid);
@@ -1159,6 +1160,17 @@ void DcTestRunJob::TickProvisioningRoster()
             DcBotProvisioning::Regear(bot, ITEM_QUALITY_EPIC);
             LOG_INFO("playerbots.dungeonclear", "TESTRUN {} regeared {} (level {}, epic)",
                      _record.runId, bot->GetName(), bot->GetLevel());
+        }
+        // Warcraft Reborn: a character's role is read from its wcr spec (or its
+        // Character Advancement build), never from stock talents. A bench
+        // character made by hand has neither, so party= "Name:N" sets the tree
+        // the way a player would, with the bot's own `wcr spec N` command (it
+        // stores the spec and applies that tree's build). Not on other realms.
+        if (slot.wcrSpec >= 0)
+        {
+            botAI->DoSpecificAction("wcr", Event("dc test", "spec " + std::to_string(slot.wcrSpec), FindGm()), true);
+            LOG_INFO("playerbots.dungeonclear", "TESTRUN {} asked {} for wcr spec {}", _record.runId,
+                     bot->GetName(), slot.wcrSpec);
         }
         botAI->ResetStrategies();
 
