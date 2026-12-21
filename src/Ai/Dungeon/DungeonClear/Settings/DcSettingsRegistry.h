@@ -905,6 +905,11 @@ inline constexpr DcSettingDef kDcSettings[] =
     { "DungeonQueueFill.GearQuality",     DcType::UInt,   0,  0,      7, false },
     { "DungeonQueueFill.AutoClear",       DcType::Bool,   0,  0,      1, false },
     { "DungeonQueueFill.LogoutOnRelease", DcType::Bool,   1,  0,      1, false },
+    // World bots first (DcWorldBotPicker): 0 the reserve only, 1 the player's
+    // guild then DungeonQueueFill.PreferGuild (a name, read raw from the conf),
+    // 2 then any free bot. A world bot is never relevelled nor regeared.
+    { "DungeonQueueFill.WorldBots",       DcType::UInt,   0,  0,      2, false },
+    { "DungeonQueueFill.WorldBotCooldown", DcType::UInt, 600, 0,  86400, false },
 
     // Battleground instant queue fill (DungeonClear.BgQueueFill.*). Same
     // server-policy / read-every-tick shape as the dungeon fill above, and a
