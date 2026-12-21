@@ -68,8 +68,6 @@ TEST(DcWorldBotPicker, EachStateThatHoldsABotRejectsIt)
     EXPECT_EQ(with([](Candidate& c) { c.inCombat = true; }), Reject::Combat);
     EXPECT_EQ(with([](Candidate& c) { c.dead = true; }), Reject::Dead);
     EXPECT_EQ(with([](Candidate& c) { c.queued = true; }), Reject::Queued);
-    EXPECT_EQ(with([](Candidate& c) { c.dkChainMissing = true; }), Reject::DkChain);
-    EXPECT_STREQ(RejectName(Reject::DkChain), "dk-chain");
     EXPECT_EQ(with([](Candidate& c) { c.hasHumanMaster = true; }), Reject::Master);
     EXPECT_EQ(with([](Candidate& c) { c.busy = true; }), Reject::Busy);
     EXPECT_EQ(with([](Candidate& c) { c.coolingDown = true; }), Reject::Cooldown);

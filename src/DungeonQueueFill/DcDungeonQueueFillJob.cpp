@@ -726,7 +726,6 @@ void DcDungeonQueueFillJob::ClaimWorldBots()
         c.inCombat = bot->IsInCombat();
         c.dead = !bot->IsAlive();
         c.queued = bot->InBattlegroundQueue() || sLFGMgr->GetState(bot->GetGUID()) != lfg::LFG_STATE_NONE;
-        c.dkChainMissing = !DcPoolBots::DeathKnightChainDone(bot);
         c.hasHumanMaster = botAI->GetMaster() != nullptr;
         auto const rest = gWorldBotRestUntil.find(bot->GetGUID().GetCounter());
         c.coolingDown = rest != gWorldBotRestUntil.end() && rest->second > now;
@@ -1137,9 +1136,7 @@ void DcDungeonQueueFillJob::TickSanitizing()
         // stripped: it is the one thing standing between the class and the
         // queue, and the refusal it causes is silent (JoinLfg answers the
         // BOT's session, so the fill just sits in queueing until it times out).
-        // Never for a world bot: its quests are its own (a world death knight
-        // without the chain was passed over at the claim, see DkChain).
-        if (!slot.world && DcPoolBots::CreditDeathKnightChain(bot))
+        if (DcPoolBots::CreditDeathKnightChain(bot))
             LOG_INFO("playerbots.dungeonclear.queuefill",
                      "QUEUEFILL {} credited {} with the death-knight starting chain (LFG lock)",
                      _id, bot->GetName());
@@ -1155,8 +1152,9 @@ void DcDungeonQueueFillJob::TickSanitizing()
         // access_requirement rows of the queued map that apply to its faction
         // and it lacks: the attunement quests marked rewarded (no reward, no
         // XP), the achievements, and the key items put in its bags. All of it
-        // is saved with the character and lasts. (Its Death Gate case is a
-        // death knight still on Acherus, which a world bot never is here.)
+        // is saved with the character and lasts, on every realm, self-found
+        // included. A death knight still on Acherus is also taught Death Gate
+        // so it can leave (UnlockTravel).
         if (!slot.attuned)
         {
             for (auto const& [mapId, difficulty] : _accessTargets)

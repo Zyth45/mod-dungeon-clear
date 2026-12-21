@@ -2170,8 +2170,9 @@ DungeonClear.DungeonQueueFill.LogoutOnRelease = 1
 #        What it is given, on every realm, Squid World and self-found mode
 #        included: the dungeon's entry requirements it lacks (the attunement
 #        quests marked done, achievements, key items: they last), and full
-#        health. Its level, talents, gear and guild are never changed. A death knight that never finished its starting
-#        chain is passed over: nobody does its quests for it.
+#        health; a death knight that never finished its starting chain has
+#        it credited, as every filled bot does. Its level, talents, gear and
+#        guild are never changed.
 #        Known limit: the queue matches the bots one by one, so a world bot
 #        may be matched into ANOTHER player's group. It then stays there
 #        (pulling it out would break that player's dungeon) and its loan

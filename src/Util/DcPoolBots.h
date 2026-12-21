@@ -107,12 +107,6 @@ namespace DcPoolBots
     // death knight, silently, on the bot's own session.
     bool CreditDeathKnightChain(Player* bot);
 
-    // Whether `bot` may queue as far as the death-knight chain goes: true for
-    // every other class, and for a death knight who finished it. A world bot
-    // whose chain is not done is never credited it (it lives its own life):
-    // the fill passes it over.
-    bool DeathKnightChainDone(Player* bot);
-
     // The generic half of sanitising a recycled pool bot: out of any LFG
     // queue, out of any group, alive, out of combat, at full health. False
     // while a step is still settling (the LFG leave is a queued packet and

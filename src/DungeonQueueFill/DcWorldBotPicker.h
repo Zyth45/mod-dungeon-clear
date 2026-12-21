@@ -56,7 +56,6 @@ namespace DcWorldBotPicker
         bool inCombat = false;
         bool dead = false;
         bool queued = false;        // in an LFG or battleground queue
-        bool dkChainMissing = false; // a death knight who never finished its starting chain
         bool hasHumanMaster = false;
         bool busy = false;          // the bot module says so (simulated run, guild activity...)
         bool coolingDown = false;   // lent by a fill less than WorldBotCooldown ago
@@ -87,7 +86,6 @@ namespace DcWorldBotPicker
         Combat,
         Dead,
         Queued,
-        DkChain,    // the LFG lock map refuses it, and nobody does its quests for it
         Master,
         Busy,
         Cooldown,
