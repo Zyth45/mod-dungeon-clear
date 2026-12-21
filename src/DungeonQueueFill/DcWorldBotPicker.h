@@ -57,6 +57,7 @@ namespace DcWorldBotPicker
         bool dead = false;
         bool queued = false;        // in an LFG or battleground queue
         bool dkChainMissing = false; // a death knight who never finished its starting chain
+        bool noAccess = false;      // self-found realm: lacks the dungeon's entry, never granted
         bool hasHumanMaster = false;
         bool busy = false;          // the bot module says so (simulated run, guild activity...)
         bool coolingDown = false;   // lent by a fill less than WorldBotCooldown ago
@@ -88,6 +89,7 @@ namespace DcWorldBotPicker
         Dead,
         Queued,
         DkChain,    // the LFG lock map refuses it, and nobody does its quests for it
+        NoAccess,   // self-found: no key, quest or achievement is ever given to a world bot
         Master,
         Busy,
         Cooldown,
