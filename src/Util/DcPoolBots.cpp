@@ -307,6 +307,12 @@ namespace DcPoolBots
         return true;
     }
 
+    bool DeathKnightChainDone(Player* bot)
+    {
+        return !bot->IsClass(CLASS_DEATH_KNIGHT) || bot->IsQuestRewarded(kDkChainQuestAlliance) ||
+               bot->IsQuestRewarded(kDkChainQuestHorde);
+    }
+
     bool SanitizeCommon(Player* bot, bool& lfgLeaveSent)
     {
         // Any LFG state at all is a queue we did not ask for (a leftover from

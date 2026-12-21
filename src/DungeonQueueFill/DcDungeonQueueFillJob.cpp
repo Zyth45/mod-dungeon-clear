@@ -726,6 +726,7 @@ void DcDungeonQueueFillJob::ClaimWorldBots()
         c.inCombat = bot->IsInCombat();
         c.dead = !bot->IsAlive();
         c.queued = bot->InBattlegroundQueue() || sLFGMgr->GetState(bot->GetGUID()) != lfg::LFG_STATE_NONE;
+        c.dkChainMissing = !DcPoolBots::DeathKnightChainDone(bot);
         c.hasHumanMaster = botAI->GetMaster() != nullptr;
         auto const rest = gWorldBotRestUntil.find(bot->GetGUID().GetCounter());
         c.coolingDown = rest != gWorldBotRestUntil.end() && rest->second > now;
@@ -1136,7 +1137,9 @@ void DcDungeonQueueFillJob::TickSanitizing()
         // stripped: it is the one thing standing between the class and the
         // queue, and the refusal it causes is silent (JoinLfg answers the
         // BOT's session, so the fill just sits in queueing until it times out).
-        if (DcPoolBots::CreditDeathKnightChain(bot))
+        // Never for a world bot: its quests are its own (a world death knight
+        // without the chain was passed over at the claim, see DkChain).
+        if (!slot.world && DcPoolBots::CreditDeathKnightChain(bot))
             LOG_INFO("playerbots.dungeonclear.queuefill",
                      "QUEUEFILL {} credited {} with the death-knight starting chain (LFG lock)",
                      _id, bot->GetName());
