@@ -700,9 +700,6 @@ void DcDungeonQueueFillJob::ClaimWorldBots()
     want.playerLevel = _level;
 
     std::time_t const now = GameTime::GetGameTime().count();
-    // Self-found (Squid World, fresh start): a world bot is never given a key,
-    // a quest or an achievement, so one without the entry is passed over.
-    bool const selfFound = WorldBotApi().IsSelfFoundRealm();
     std::vector<Candidate> candidates;
     std::vector<Player*> bots;
     std::map<Reject, std::uint32_t> rejected;
@@ -730,9 +727,6 @@ void DcDungeonQueueFillJob::ClaimWorldBots()
         c.dead = !bot->IsAlive();
         c.queued = bot->InBattlegroundQueue() || sLFGMgr->GetState(bot->GetGUID()) != lfg::LFG_STATE_NONE;
         c.dkChainMissing = !DcPoolBots::DeathKnightChainDone(bot);
-        if (selfFound)
-            for (auto const& [mapId, difficulty] : _accessTargets)
-                c.noAccess = c.noAccess || !DcDungeonAccess::HasEntry(bot, mapId, Difficulty(difficulty));
         c.hasHumanMaster = botAI->GetMaster() != nullptr;
         auto const rest = gWorldBotRestUntil.find(bot->GetGUID().GetCounter());
         c.coolingDown = rest != gWorldBotRestUntil.end() && rest->second > now;
@@ -1156,20 +1150,17 @@ void DcDungeonQueueFillJob::TickSanitizing()
         // way DcTestRunJob does before it teleports a party in — the refusal
         // is just as silent here, and it cost two Pit of Saron fills their
         // whole setup budget before anyone could see why.
-        // The dungeon's entry. What GrantEntry writes, for the access
-        // requirements of the queued map that apply to the bot's faction and
-        // it lacks: the attunement quests marked rewarded (no reward, no XP),
-        // the achievements, and the key items put in its bags. All of it is
-        // saved with the character and lasts. A reserve bot always gets it. A
-        // world bot gets it only off a self-found realm: on Squid World and
-        // in self-found mode it is never given keys, quests or achievements,
-        // and one without the entry was passed over at the claim (no-access).
+        // A world bot is granted the dungeon's entry too: an entry right, not
+        // a change of the character. Exactly what GrantEntry writes, for the
+        // access_requirement rows of the queued map that apply to its faction
+        // and it lacks: the attunement quests marked rewarded (no reward, no
+        // XP), the achievements, and the key items put in its bags. All of it
+        // is saved with the character and lasts. (Its Death Gate case is a
+        // death knight still on Acherus, which a world bot never is here.)
         if (!slot.attuned)
         {
-            bool const grant = !slot.world || !WorldBotApi().IsSelfFoundRealm();
             for (auto const& [mapId, difficulty] : _accessTargets)
-                if (grant)
-                    DcDungeonAccess::GrantEntry(bot, mapId, Difficulty(difficulty));
+                DcDungeonAccess::GrantEntry(bot, mapId, Difficulty(difficulty));
             slot.attuned = true;
         }
 

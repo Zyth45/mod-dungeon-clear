@@ -56,11 +56,6 @@ namespace DcDungeonAccess
     // comma-separated summary of what had to be granted, empty when the bot
     // already qualified.
     std::string GrantEntry(Player* bot, std::uint32_t mapId, Difficulty difficulty);
-
-    // Whether `bot` already meets every entry requirement GrantEntry would
-    // write for that map and difficulty (quests, achievements, key items of
-    // its faction). Reads only: for a bot nobody may change.
-    bool HasEntry(Player* bot, std::uint32_t mapId, Difficulty difficulty);
 }
 
 #endif  // _PLAYERBOT_DCDUNGEONACCESS_H

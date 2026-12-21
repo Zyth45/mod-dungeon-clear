@@ -70,8 +70,6 @@ TEST(DcWorldBotPicker, EachStateThatHoldsABotRejectsIt)
     EXPECT_EQ(with([](Candidate& c) { c.queued = true; }), Reject::Queued);
     EXPECT_EQ(with([](Candidate& c) { c.dkChainMissing = true; }), Reject::DkChain);
     EXPECT_STREQ(RejectName(Reject::DkChain), "dk-chain");
-    EXPECT_EQ(with([](Candidate& c) { c.noAccess = true; }), Reject::NoAccess);
-    EXPECT_STREQ(RejectName(Reject::NoAccess), "no-access");
     EXPECT_EQ(with([](Candidate& c) { c.hasHumanMaster = true; }), Reject::Master);
     EXPECT_EQ(with([](Candidate& c) { c.busy = true; }), Reject::Busy);
     EXPECT_EQ(with([](Candidate& c) { c.coolingDown = true; }), Reject::Cooldown);
@@ -231,16 +229,4 @@ TEST(DcWorldBotPicker, TheJoinNoticeSaysTheBotComesAsItIs)
     EXPECT_EQ(JoinNotice("Jaina", false, "Kirin Tor"),
               "Jaina from <Kirin Tor> joins your group with their own level and gear.");
     EXPECT_EQ(JoinNotice("Rexxar", false, ""), "Rexxar joins your group with their own level and gear.");
-}
-
-// Self-found: a world bot without the dungeon's entry is never given it. It is
-// passed over, and the next one (or the reserve) takes the role.
-TEST(DcWorldBotPicker, ASelfFoundBotWithoutTheEntryIsPassedOver)
-{
-    std::vector<Candidate> bots = {Bot(1, kGuild, kRoleHealer), Bot(2, kGuild, kRoleHealer, 57)};
-    bots[0].noAccess = true;
-    std::vector<std::uint8_t> const healerOnly = {kRoleHealer};
-    EXPECT_EQ(PickForSlots(healerOnly, bots, Wanting(Mode::Guild), 1)[0], 1);
-    bots[1].noAccess = true;
-    EXPECT_EQ(PickForSlots(healerOnly, bots, Wanting(Mode::Guild), 1)[0], -1);
 }

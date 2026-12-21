@@ -55,7 +55,6 @@ namespace DcWorldBotPicker
             case Reject::Dead:     return "dead";
             case Reject::Queued:   return "queued";
             case Reject::DkChain:  return "dk-chain";
-            case Reject::NoAccess: return "no-access";
             case Reject::Master:   return "master";
             case Reject::Busy:     return "busy";
             case Reject::Cooldown: return "cooldown";
@@ -94,8 +93,6 @@ namespace DcWorldBotPicker
             return Reject::Queued;
         if (c.dkChainMissing)
             return Reject::DkChain;
-        if (c.noAccess)
-            return Reject::NoAccess;
         if (c.hasHumanMaster)
             return Reject::Master;
         if (c.busy)

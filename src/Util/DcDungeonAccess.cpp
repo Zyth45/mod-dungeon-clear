@@ -77,28 +77,6 @@ namespace DcDungeonAccess
         return true;
     }
 
-    bool HasEntry(Player* bot, std::uint32_t mapId, Difficulty difficulty)
-    {
-        if (!bot)
-            return false;
-        DungeonProgressionRequirements const* ar = sObjectMgr->GetAccessRequirement(mapId, difficulty);
-        if (!ar)
-            return true;
-        TeamId const team = bot->GetTeamId(true);
-        auto applies = [team](ProgressionRequirement const* req)
-        { return req->faction == TEAM_NEUTRAL || req->faction == team; };
-        for (ProgressionRequirement const* req : ar->quests)
-            if (applies(req) && !bot->GetQuestRewardStatus(req->id))
-                return false;
-        for (ProgressionRequirement const* req : ar->achievements)
-            if (applies(req) && !bot->HasAchieved(req->id))
-                return false;
-        for (ProgressionRequirement const* req : ar->items)
-            if (applies(req) && !bot->HasItemCount(req->id, 1))
-                return false;
-        return true;
-    }
-
     std::string GrantEntry(Player* bot, std::uint32_t mapId, Difficulty difficulty)
     {
         if (!bot)
