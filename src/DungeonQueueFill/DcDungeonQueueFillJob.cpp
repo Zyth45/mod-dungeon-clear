@@ -1150,6 +1150,13 @@ void DcDungeonQueueFillJob::TickSanitizing()
         // way DcTestRunJob does before it teleports a party in — the refusal
         // is just as silent here, and it cost two Pit of Saron fills their
         // whole setup budget before anyone could see why.
+        // A world bot is granted the dungeon's entry too: an entry right, not
+        // a change of the character. Exactly what GrantEntry writes, for the
+        // access_requirement rows of the queued map that apply to its faction
+        // and it lacks: the attunement quests marked rewarded (no reward, no
+        // XP), the achievements, and the key items put in its bags. All of it
+        // is saved with the character and lasts. (Its Death Gate case is a
+        // death knight still on Acherus, which a world bot never is here.)
         if (!slot.attuned)
         {
             for (auto const& [mapId, difficulty] : _accessTargets)
