@@ -169,8 +169,21 @@ namespace DcBotProvisioning
         // pieces and the new limit would look ignored. Every test bot starts bare and
         // is geared from scratch, which is the `autogear`-on-a-stripped-bot behaviour
         // a run needs to be reproducible.
-        StripEquipment(bot);
-        step("strip");
+        //
+        // Not on a bot the factory treats as self-found (AiPlayerbot.CoaSelfFound
+        // up to CoaSelfFoundMaxLevel, or one of CoaSelfFoundBotsPercent): its
+        // InitEquipment makes no gear then, so a strip would leave the bot bare
+        // but for whatever it later pulls out of its bags. It keeps what it wears.
+        bool const factoryGears = !PlayerbotFactory::SelfFoundAt(level) &&
+                                  !PlayerbotFactory::SelfFoundAt(bot->GetLevel()) &&
+                                  !PlayerbotFactory::IsSelfFoundBot(bot);
+        if (factoryGears)
+        {
+            StripEquipment(bot);
+            step("strip");
+        }
+        else
+            step("no strip: the factory will not gear this self-found bot, it keeps its gear");
         factory.Randomize(false);
         step("randomize");
         if (specNo >= 0)
