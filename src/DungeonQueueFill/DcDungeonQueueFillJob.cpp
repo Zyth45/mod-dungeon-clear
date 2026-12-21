@@ -1035,8 +1035,11 @@ void DcDungeonQueueFillJob::TickProvisioning()
         // premade template: the CoA classes have none. The role comes after,
         // from the class's own specializations, because the roll picks a
         // specialization of its own.
-        DcBotProvisioning::Roll(bot, _level, _gearQuality, _gearScoreLimit, -1);
-        if (!DcPoolBots::SwitchCoaRole(bot, slot.plan.roleMask))
+        DcBotProvisioning::Roll(bot, _level, _gearQuality, _gearScoreLimit, -1, &_id);
+        bool const switched = DcPoolBots::SwitchCoaRole(bot, slot.plan.roleMask);
+        LOG_INFO("playerbots.dungeonclear.queuefill", "QUEUEFILL {} gear {} after role: {}", _id, bot->GetName(),
+                 DcBotProvisioning::GearTrace(bot));
+        if (!switched)
         {
             DcPoolBots::MarkCoaClassUnable(slot.plan.classId, slot.plan.roleMask);
             LOG_INFO("playerbots.dungeonclear.queuefill", "QUEUEFILL {} {} ({}) cannot play {}", _id,
@@ -1084,7 +1087,7 @@ void DcDungeonQueueFillJob::TickProvisioning()
     if (!DcProvisionBudget::Take())
         return;
 
-    DcBotProvisioning::Roll(bot, _level, _gearQuality, _gearScoreLimit, specNo);
+    DcBotProvisioning::Roll(bot, _level, _gearQuality, _gearScoreLimit, specNo, &_id);
 
     LOG_INFO("playerbots.dungeonclear.queuefill",
              "QUEUEFILL {} provisioned {} ({} {} {}, level {}, gear <= ilvl {})", _id,
