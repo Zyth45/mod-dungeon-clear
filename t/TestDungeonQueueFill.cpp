@@ -796,3 +796,17 @@ TEST(DcDungeonQueueFillPlanner, NoBotForRoleNamesTheRoleInPlainWords)
     EXPECT_EQ(NoBotForRole("heal"), "no bot can play healer");
     EXPECT_EQ(NoBotForRole("dps"), "no bot can play damage");
 }
+
+// Self-found: the factory keeps a reserve bot's level, so only one already in
+// the dungeon's band may fill; elsewhere any level may, the roll levels it.
+TEST(DcDungeonQueueFillPlanner, SelfFoundReserveMustAlreadyBeInTheBand)
+{
+    EXPECT_FALSE(ReserveLevelFits(true, 1, 18, 23));
+    EXPECT_FALSE(ReserveLevelFits(true, 24, 18, 23));
+    EXPECT_TRUE(ReserveLevelFits(true, 18, 18, 23));
+    EXPECT_TRUE(ReserveLevelFits(true, 23, 18, 23));
+    EXPECT_TRUE(ReserveLevelFits(false, 1, 18, 23));
+    EXPECT_EQ(FailureNotice(NoSelfFoundBotInBand(18, 23)),
+              "|cffff8000[Dungeon Finder]|r Could not fill your group this time (this is a self-found realm and no "
+              "reserve bot is between level 18 and 23) \xe2\x80\x94 you are still queued normally.");
+}

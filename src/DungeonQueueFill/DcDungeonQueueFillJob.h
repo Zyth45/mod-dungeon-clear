@@ -303,6 +303,12 @@ private:
     bool _handedOff = false;
     bool _autoClearIssued = false;
     bool _worldBotsTried = false;
+    // The bot factory keeps a reserve bot's own level at the player's level
+    // (self-found): only reserve bots already in _band may be claimed.
+    bool _reserveKeepsLevel = false;
+    std::pair<std::uint32_t, std::uint32_t> _band{0, 255};
+    bool ReserveFits(ObjectGuid guid) const;
+    void ReleaseNoSelfFoundBot(Slot const& slot);
     // A proposal that fails re-queues the survivors; the core will try again.
     // Sit through exactly one of those before giving up.
     bool _sawProposal = false;

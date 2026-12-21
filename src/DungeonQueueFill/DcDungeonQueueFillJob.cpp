@@ -29,6 +29,7 @@
 
 #include "PlayerbotAI.h"
 #include "PlayerbotFactory.h"
+#include "CharacterCache.h"
 #include "Playerbots.h"
 #include "RandomPlayerbotMgr.h"
 
@@ -486,7 +487,7 @@ std::vector<ObjectGuid> DcDungeonQueueFillJob::BotGuids() const
 ObjectGuid DcDungeonQueueFillJob::ClaimPoolCharacter(std::uint8_t classId)
 {
     return DcPoolBots::ClaimPoolCharacter(_isAlliance, classId, _drawState, _avoidGuids,
-                                          [this](ObjectGuid guid) { return HoldsBot(guid); });
+                                          [this](ObjectGuid guid) { return HoldsBot(guid) || !ReserveFits(guid); });
 }
 
 bool DcDungeonQueueFillJob::ClaimCoaSlot(Slot& slot, std::set<std::uint8_t> const& used)
@@ -494,7 +495,7 @@ bool DcDungeonQueueFillJob::ClaimCoaSlot(Slot& slot, std::set<std::uint8_t> cons
     std::uint8_t classId = 0;
     ObjectGuid const guid = DcPoolBots::ClaimCoaPoolCharacter(
         _isAlliance, slot.plan.roleMask, used, _drawState, _avoidGuids,
-        [this](ObjectGuid g) { return HoldsBot(g); }, classId);
+        [this](ObjectGuid g) { return HoldsBot(g) || !ReserveFits(g); }, classId);
     if (!guid)
         return false;
     slot.guid = guid;
@@ -676,6 +677,22 @@ namespace
     }
 }
 
+void DcDungeonQueueFillJob::ReleaseNoSelfFoundBot(Slot const& slot)
+{
+    Release(std::string("self-found realm: no ") + slot.plan.role + " reserve character between level " +
+                std::to_string(_band.first) + " and " + std::to_string(_band.second) +
+                " (the bot factory keeps a self-found bot's own level)",
+            /*notifyPlayer*/ true, DcDungeonQueueFillPlanner::NoSelfFoundBotInBand(_band.first, _band.second));
+}
+
+bool DcDungeonQueueFillJob::ReserveFits(ObjectGuid guid) const
+{
+    if (!_reserveKeepsLevel)
+        return true;
+    CharacterCacheEntry const* const entry = sCharacterCache->GetCharacterCacheByGuid(guid);
+    return entry && DcDungeonQueueFillPlanner::ReserveLevelFits(true, entry->Level, _band.first, _band.second);
+}
+
 void DcDungeonQueueFillJob::ClaimWorldBots()
 {
     using namespace DcWorldBotPicker;
@@ -824,6 +841,10 @@ void DcDungeonQueueFillJob::ReturnWorldBot(Slot const& slot, Player* bot)
 void DcDungeonQueueFillJob::TickClaiming()
 {
     DcTestComp::Roster const roster = DcDungeonQueueFillPlanner::RosterFor(_level, _expansion);
+    // Self-found: the factory will not bring a reserve bot to the player's
+    // level, so the claim takes only those already in the dungeon's band.
+    _reserveKeepsLevel = PlayerbotFactory::SelfFoundAt(_level);
+    _band = WorldBotBand(std::vector<std::uint32_t>(_dungeons.begin(), _dungeons.end()), _level);
     std::set<std::uint8_t> used;
     for (Slot const& slot : _slots)
         used.insert(slot.plan.classId);
@@ -846,6 +867,11 @@ void DcDungeonQueueFillJob::TickClaiming()
         {
             if (ClaimCoaSlot(slot, ClassesBesides(i)))
                 continue;
+            if (_reserveKeepsLevel)
+            {
+                ReleaseNoSelfFoundBot(slot);
+                return;
+            }
             Release(std::string("no available ") + slot.plan.role +
                         " character of a CoA class in the addclass pool — pre-seed with "
                         "`.playerbots addclass`",
@@ -873,6 +899,11 @@ void DcDungeonQueueFillJob::TickClaiming()
             break;
         }
 
+        if (!slot.guid && _reserveKeepsLevel)
+        {
+            ReleaseNoSelfFoundBot(slot);
+            return;
+        }
         if (!slot.guid)
         {
             Release(std::string("no available ") + slot.plan.role +

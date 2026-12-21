@@ -194,6 +194,23 @@ namespace DcDungeonQueueFillPlanner
         return "no bot can play " + word;
     }
 
+    // Whether a reserve character of `level` may fill a slot. Where the bot
+    // factory keeps a bot's own level (self-found), only one already inside
+    // the dungeon's band [lo, hi] can join: rolling one would leave it at its
+    // level, a level 1 bot in a level 18 dungeon. Elsewhere every level may,
+    // the roll brings it to the player's.
+    inline bool ReserveLevelFits(bool keepsOwnLevel, std::uint32_t level, std::uint32_t lo, std::uint32_t hi)
+    {
+        return !keepsOwnLevel || (level >= lo && level <= hi);
+    }
+
+    // "this is a self-found realm and no reserve bot is between level 18 and 23".
+    inline std::string NoSelfFoundBotInBand(std::uint32_t lo, std::uint32_t hi)
+    {
+        return "this is a self-found realm and no reserve bot is between level " + std::to_string(lo) + " and " +
+               std::to_string(hi);
+    }
+
     // "no group proposal in 120 s".
     inline std::string NoProposalIn(std::uint32_t seconds)
     {
