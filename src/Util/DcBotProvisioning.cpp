@@ -110,17 +110,30 @@ namespace DcBotProvisioning
         }
         Item const* mainHand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
         std::uint32_t inBags = 0;
+        std::string bagEntries;
+        auto noteBagItem = [&inBags, &bagEntries](Item const* item)
+        {
+            if (!item || (item->GetTemplate()->Class != ITEM_CLASS_ARMOR &&
+                          item->GetTemplate()->Class != ITEM_CLASS_WEAPON))
+                return;
+            if (++inBags <= 8)
+                bagEntries += (bagEntries.empty() ? "" : " ") + std::to_string(item->GetEntry());
+        };
         for (std::uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
-            if (Item const* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
-                if (item->GetTemplate()->Class == ITEM_CLASS_ARMOR || item->GetTemplate()->Class == ITEM_CLASS_WEAPON)
-                    ++inBags;
+            noteBagItem(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
         for (std::uint8_t bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
             if (Bag const* pack = bot->GetBagByPos(bag))
                 for (std::uint32_t i = 0; i < pack->GetBagSize(); ++i)
-                    if (Item const* item = pack->GetItemByPos(static_cast<std::uint8_t>(i)))
-                        if (item->GetTemplate()->Class == ITEM_CLASS_ARMOR ||
-                            item->GetTemplate()->Class == ITEM_CLASS_WEAPON)
-                            ++inBags;
+                    noteBagItem(pack->GetItemByPos(static_cast<std::uint8_t>(i)));
+        // Weapon skills the bot holds (value > 0), by skill line id.
+        static constexpr std::uint16_t kWeaponSkills[] = {
+            SKILL_AXES,     SKILL_2H_AXES,  SKILL_SWORDS,       SKILL_2H_SWORDS, SKILL_MACES,
+            SKILL_2H_MACES, SKILL_DAGGERS,  SKILL_STAVES,       SKILL_POLEARMS,  SKILL_FIST_WEAPONS,
+            SKILL_BOWS,     SKILL_GUNS,     SKILL_CROSSBOWS,    SKILL_WANDS,     SKILL_THROWN};
+        std::string weaponSkills;
+        for (std::uint16_t const skill : kWeaponSkills)
+            if (bot->GetSkillValue(skill))
+                weaponSkills += (weaponSkills.empty() ? "" : " ") + std::to_string(skill);
         char const* role = PlayerbotAI::IsTank(bot) ? "tank" : PlayerbotAI::IsHeal(bot) ? "heal" : "dps";
         bool const selfFound = PlayerbotFactory::SelfFoundAt(bot->GetLevel()) || PlayerbotFactory::IsSelfFoundBot(bot);
         return "level " + std::to_string(bot->GetLevel()) + ", " + std::to_string(worn) + " worn (mean ilvl " +
@@ -130,7 +143,8 @@ namespace DcBotProvisioning
                "/" + std::to_string(bot->GetSkillValue(SKILL_MAIL)) + "/" +
                std::to_string(bot->GetSkillValue(SKILL_PLATE_MAIL)) + "/" +
                std::to_string(bot->GetSkillValue(SKILL_SHIELD)) + ", " + role + ", self-found " +
-               (selfFound ? "yes" : "no") + ", " + std::to_string(inBags) + " gear in bags";
+               (selfFound ? "yes" : "no") + ", weapon skills [" + weaponSkills + "], " + std::to_string(inBags) +
+               " gear in bags [" + bagEntries + "]";
     }
 
     void Roll(Player* bot, std::uint32_t level, std::uint32_t quality,
