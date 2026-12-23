@@ -436,6 +436,7 @@ public:
             "Usage: .dc test start <dungeon> [heroic] [size=N|10|25] [level=N] [seed=N] "
             "[ilvl=N|none] [quality=normal|uncommon|rare|epic|legendary] [trace=1]\n"
             "   or: .dc test start <dungeon> party=Tank,Heal,Dps1,Dps2,... [heroic|mythic] [regear] [trace=1]\n"
+            "   (Warcraft Reborn: Name:N sets the wcr spec 0-2 first, e.g. party=Tank:2,Heal:1,...)\n"
             "   raids: heroic|mythic|ascended or raiddiff=0-3 picks the CoA raid mode, on either form";
 
         std::string token;

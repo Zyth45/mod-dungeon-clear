@@ -353,6 +353,36 @@ TEST(DcRezDecisionTest, TimeoutExpiryDisables)
     EXPECT_EQ(r.reason, Reason::TimedOut);
 }
 
+TEST(DcRezDecisionTest, RaidTimeoutStandsDownInsteadOfDisabling)
+{
+    auto party = BaseParty();
+    party[2].isDead = true;
+    Inputs in = BaseInputs();
+    in.standDownOnTimeout = true;
+    in.pendingSinceMs = 1000;
+    in.nowMs = 1000 + in.timeoutMs;
+    Result const r = Decide(in, party);
+    EXPECT_EQ(r.outcome, Outcome::None);
+    EXPECT_EQ(r.reason, Reason::StalledStandDown);
+    EXPECT_EQ(r.rezzerIdx, -1);
+
+    // Before the budget runs out the raid still holds for the raise.
+    in.nowMs = 1000 + in.timeoutMs - 1;
+    EXPECT_EQ(Decide(in, party).outcome, Outcome::Hold);
+}
+
+TEST(DcRezDecisionTest, RaidWipeStillWipesWithTimeoutStandDown)
+{
+    auto party = BaseParty();
+    for (auto& m : party)
+        m.isDead = true;
+    Inputs in = BaseInputs();
+    in.standDownOnTimeout = true;
+    in.pendingSinceMs = 1000;
+    in.nowMs = 1000 + in.timeoutMs;
+    EXPECT_EQ(Decide(in, party).reason, Reason::Wipe);
+}
+
 TEST(DcRezDecisionTest, JustUnderTimeoutStillHolds)
 {
     auto party = BaseParty();

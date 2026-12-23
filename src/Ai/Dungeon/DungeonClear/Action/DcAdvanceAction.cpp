@@ -5,6 +5,7 @@
 
 #include "DungeonClearActions.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcStatueBreath.h"
 
 #include <algorithm>
 #include <cmath>
@@ -50,6 +51,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcDoorPolicy.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcMovement.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPathWorker.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcRunWing.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcSocialQuarantine.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTargeting.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTickMemo.h"
@@ -787,6 +789,37 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryEngageWalkYield(Ad
 // (group-loot rolls pending, bags full): after DC_LOOT_YIELD_TIMEOUT_MS we
 // force-advance; when no one is looting any more the flags clear and the timer
 // resets (so the next pull gets a fresh full window).
+DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::StepOffStatueBreath(char const* why)
+{
+    // The box is 6yd wide across the stairs, so safe floor is a few yards up or down
+    // the flight: step there and wait. Never let the escort ladder launch a fresh
+    // 35yd glide with the party not ready (DcStatueBreath::TankStep).
+    DcApproachState& appr = context->GetValue<DcApproachState&>(DcKey::ApproachState)->Get();
+    bool accepted = false;
+    std::size_t ways = 0;
+    if (!bot->isMoving())
+    {
+        std::vector<DcStatueBreath::SafePoint> const safe = DcStatueBreath::SafePoints(bot);
+        ways = safe.size();
+        for (DcStatueBreath::SafePoint const& p : safe)
+            if (DcMoveTo(bot->GetMapId(), p.x, p.y, p.z, false, false, /*normal_only=*/true))
+            {
+                accepted = true;
+                break;
+            }
+    }
+    DcStatueBreath::TankInBreath const step = DcStatueBreath::TankStep(bot->isMoving() && !accepted, accepted);
+    if (++appr.partyNotReadyTicks == 1)
+        LOG_INFO("playerbots.dungeonclear",
+                 "[DC:{}] advance: {}, but standing in a snake statue's breath -> {} ({} way(s) out)",
+                 bot->GetName(), why,
+                 step == DcStatueBreath::TankInBreath::WalkOn      ? "no way off, walking on"
+                 : step == DcStatueBreath::TankInBreath::WaitThere ? "stepping to safe floor to wait"
+                                                                   : "letting the move in flight run",
+                 ways);
+    return step == DcStatueBreath::TankInBreath::WalkOn ? Step::Continue : Step::ReturnTrue;
+}
+
 DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryLootYield(AdvanceState const& /*st*/)
 {
     // Before reading the flags, drop any loot we already gave up on from the
@@ -800,6 +833,14 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryLootYield(AdvanceS
     // walk to it, so it never arms the yield at all — the event-driven analogue
     // of the camp/timeout cutoffs below, which only fire after a wasted walk.
     DcLootPolicy::MaybeSkipUnworthyLoot(botAI);
+    // Road's snake statues: the tank neither loots in a statue's breath nor walks
+    // to a corpse lying in one (DcStatueBreath::LootHere).
+    DcLootPolicy::SkipLootInStatueBreath(botAI, DC_LOOT_GIVEUP_TTL_MS);
+    // ...and never holds in one while the party loots elsewhere: the hold below is up
+    // to 15s standing still, the stop the party wiped to.
+    // With no way off (Continue), it does not hold here for the loot either.
+    if (DcStatueBreath::IsInBreath(bot))
+        return StepOffStatueBreath("party looting");
     // Fast-skip a corpse we've been camped on too long (un-lootable) before it
     // can burn the full yield timeout below; followers do the same in their
     // follow-tank yield, which is what actually shortens IsAnyPartyMemberLooting.
@@ -876,6 +917,12 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryBetweenPullsRest(A
         appr.partyNotReadyTicks = 0;
         return Step::Continue;
     }
+
+    // ROAD'S SNAKE STATUES: never wait in a statue's breath, for a straggler or for
+    // our own health. Live: a party waited for a straggler on the second flight, then
+    // rested for the health the breath was taking, and wiped to it.
+    if (DcStatueBreath::IsInBreath(bot))
+        return StepOffStatueBreath("party not ready");
 
     // Debounce. Halting means StopBot(Hold), which cancels the escort spline, so
     // a single-tick trip (a follower momentarily at PartyMaxSpread while the tank
@@ -1385,15 +1432,16 @@ void DungeonClearAdvanceAction::FillPathObs(AdvanceState& st, DungeonClearApproa
 // Go back to the last spot a complete route was built from
 // (DungeonClearMath::ShouldReturnToRoutableGround). The party follows by the
 // stranded recovery, and the next tick rebuilds from there. `why` names the
-// failure for the log.
-bool DungeonClearAdvanceAction::TryRoutableReturn(AdvanceState& st, char const* why)
+// failure for the log; `to` picks another remembered spot than the last one.
+bool DungeonClearAdvanceAction::TryRoutableReturn(AdvanceState& st, char const* why, Position const* to)
 {
     DungeonBossInfo const* next = st.next;
     DcApproachState& appr = *st.appr;
+    Position const dest = to ? *to : appr.lastRoutableFrom;
     if (!DC_ALLOW_RECOVERY_MOVES || bot->GetVehicle() ||
         !DungeonClearMath::ShouldReturnToRoutableGround(
             appr.hasRoutableFrom, appr.lastRoutableMap == bot->GetMapId(), bot->IsInCombat(),
-            bot->GetExactDist(&appr.lastRoutableFrom), DC_ROUTABLE_RETURN_MIN,
+            bot->GetExactDist(&dest), DC_ROUTABLE_RETURN_MIN,
             appr.routableReturns, DC_ROUTABLE_RETURN_LIMIT))
         return false;
 
@@ -1401,19 +1449,101 @@ bool DungeonClearAdvanceAction::TryRoutableReturn(AdvanceState& st, char const* 
              "[DC:{}] {} to {} from ({:.1f},{:.1f},{:.1f}) -> back to routable "
              "ground at ({:.1f},{:.1f},{:.1f}), {:.1f}yd (return {}/{})",
              bot->GetName(), why, next->name, bot->GetPositionX(), bot->GetPositionY(),
-             bot->GetPositionZ(), appr.lastRoutableFrom.GetPositionX(),
-             appr.lastRoutableFrom.GetPositionY(), appr.lastRoutableFrom.GetPositionZ(),
-             bot->GetExactDist(&appr.lastRoutableFrom), appr.routableReturns + 1,
+             bot->GetPositionZ(), dest.GetPositionX(),
+             dest.GetPositionY(), dest.GetPositionZ(),
+             bot->GetExactDist(&dest), appr.routableReturns + 1,
              DC_ROUTABLE_RETURN_LIMIT);
     ++appr.routableReturns;
     bot->GetMotionMaster()->Clear();
-    bot->NearTeleportTo(appr.lastRoutableFrom.GetPositionX(),
-                        appr.lastRoutableFrom.GetPositionY(),
-                        appr.lastRoutableFrom.GetPositionZ() + 0.5f, bot->GetOrientation());
+    bot->NearTeleportTo(dest.GetPositionX(),
+                        dest.GetPositionY(),
+                        dest.GetPositionZ() + 0.5f, bot->GetOrientation());
     appr.longPathExpiresMs = 0;
     *st.follower = DungeonFollowerState{};
     ClearStall(context);
     SetPhase(context, "recovering");
+    return true;
+}
+
+// The navmesh does not join the tank's ground to the objective's, and it does join
+// one of the last places that routed: go back there now. Waiting for the route to
+// fail is not enough, since the fallback tiers keep finding strides on an isolated
+// floor (DcCutMesh.h). A route that is only long, partial or screened by line of
+// sight never comes here: meshCut is the search's own verdict.
+bool DungeonClearAdvanceAction::TryCutMeshReturn(AdvanceState& st)
+{
+    DcApproachState& appr = *st.appr;
+    uint32 const now = getMSTime();
+    if (!st.path->meshCut || appr.meshCutSearched)
+        return false;
+
+    // An event crosses a cut on purpose (a drop, a lift, a portal, a wait), and so
+    // does a swim: the cut only starts counting once they are over.
+    auto const eventRan = [&](DungeonEventProgress const& progress)
+    {
+        return progress.instanceId == bot->GetInstanceId() &&
+               DcCutMesh::EventOwnsTheCrossing(progress.lastDriveMs, now);
+    };
+    if (eventRan(AI_VALUE(DungeonEventProgress&, DcKey::EventProgress)) ||
+        eventRan(AI_VALUE(DungeonEventProgress&, DcKey::ConditionalEventProgress)) ||
+        DungeonEventExecutor::IsPullOwningEventDriving(bot, context) ||
+        AI_VALUE(DungeonClearSwimState&, DcKey::SwimState).active)
+    {
+        appr.meshCutSinceMs = std::max<uint32>(now, 1);
+        return false;
+    }
+
+    // Nobody is left behind in a fight.
+    if (Group* const group = bot->GetGroup())
+        for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+            if (Player* const member = ref->GetSource();
+                member && member->GetMapId() == bot->GetMapId() && member->IsAlive() && member->IsInCombat())
+                return false;
+
+    if (bot->IsInCombat() || bot->IsFalling() ||
+        bot->GetVehicle() || appr.lastRoutableMap != bot->GetMapId() ||
+        !DcCutMesh::DueForReturn(appr.meshCutSinceMs, appr.meshCutReturnMs, now))
+        return false;
+
+    Map* const map = bot->GetMap();
+    dtNavMesh const* const mesh = map ? map->GetMapCollisionData().GetMMapData().GetNavMesh() : nullptr;
+    if (!mesh)
+        return false;
+
+    // Once per objective: the searches run on the map thread, and neither the mesh
+    // nor the remembered places change while the tank stands on the island.
+    appr.meshCutSearched = true;
+    std::string const wing = DcRunWing::FenceWing(bot);
+    auto const route = [&](Position const& from)
+    {
+        return LongRangePathfinder::BuildCoreFromMesh(mesh, map->GetId(), from.GetPositionX(), from.GetPositionY(),
+                                                      from.GetPositionZ(), st.bossX, st.bossY, st.bossZ, wing);
+    };
+    // The installed route is seconds old: the tank may have walked off the island.
+    if (!route(bot->GetPosition()).meshCut)
+    {
+        appr.meshCutSearched = false;
+        appr.meshCutSinceMs = now;
+        return false;
+    }
+
+    Position const* const to = DcCutMesh::NewestJoining(
+        appr.routableTrail, [&](Position const& from) { return route(from).corridorComplete; });
+    if (!to)
+    {
+        LOG_INFO("playerbots.dungeonclear",
+                 "[DC:{}] navmesh cut to {} from ({:.1f},{:.1f},{:.1f}) and from the last {} routable places "
+                 "-> no return",
+                 bot->GetName(), st.next->name, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                 appr.routableTrail.size());
+        return false;
+    }
+    if (!TryRoutableReturn(st, "navmesh cut", to))
+        return false;
+
+    appr.meshCutReturnMs = std::max<uint32>(now, 1);
+    appr.meshCutSinceMs = 0;
+    appr.meshCutSearched = false;
     return true;
 }
 
@@ -2282,6 +2412,31 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::DoIssueSplineWindow(A
     // the NORMAL-priority LastMovement record (sized to the window travel time, for
     // priority arbitration only). The window (>=2 points, window[0] the live
     // position) was produced in FillHopObs.
+    //
+    // Road's snake statues breathe in a wave, bottom to top, each pair 4.5s in a
+    // 22.5s cycle (DcStatueBreath, "The trap's cycle"). Before setting off across a
+    // pair, out of a fight and not already in a box: wait on safe ground until the
+    // whole file behind (its last member included) can cross every box of this
+    // window before its statue breathes, and until the party is together out of the
+    // boxes. Bounded: a cycle and a margin, then on anyway. One compare off Road.
+    if (bot->GetMapId() == DcStatueBreath::kMapRoad && !DcStatueBreath::PartyInCombat(bot) &&
+        !DcStatueBreath::IsInBreath(bot, 0.0f))
+    {
+        std::vector<DcStatueBreath::Mouth> const& mouths = DcStatueBreath::Mouths();
+        std::vector<DcStatueBreath::Band> const bands = DcStatueBreath::BandsAlong(
+            mouths.data(), mouths.size(), st.splineWindow.data(), st.splineWindow.size());
+        float fileLen = 0.0f;
+        bool gathered = true;
+        if (!bands.empty())
+            DcStatueBreath::FileBehind(bot, 15.0f, fileLen, gathered);
+        if (DcStatueBreath::HoldForBreath(bot, bands, fileLen + 2.0f, gathered, "advance"))
+        {
+            DcMovement::StopBot(bot, DcMovement::Stop::Hold);
+            ClearStall(context);
+            SetPhase(context, "waiting");
+            return Step::ReturnTrue;
+        }
+    }
     Movement::PointsArray points(st.splineWindow.begin(), st.splineWindow.end());
     if (DcMovement::SplinePath(botAI, points))
     {
@@ -2417,6 +2572,14 @@ bool DungeonClearAdvanceAction::Execute(Event /*event*/)
     DcPullPlanner::MaintainScoutCamp(botAI, context);
 
     std::optional<DungeonBossInfo> next = AI_VALUE(std::optional<DungeonBossInfo>, DcKey::NextDungeonBoss);
+    // All cleared, run end held for the last boss's loot (DungeonClearAllClearedTrigger):
+    // nothing is stuck, so don't stall — yield the tick so stock looting runs.
+    if (!next.has_value() && DcRun::Of(context).finalLootHoldSinceMs)
+    {
+        ClearStall(context);
+        SetPhase(context, "");
+        return false;
+    }
     if (!next.has_value())
     {
         // Mode stays enabled so `dc skip` is still reachable, but there is
@@ -2615,6 +2778,9 @@ bool DungeonClearAdvanceAction::Execute(Event /*event*/)
         context->GetValue<DungeonFollowerState&>(DcKey::FollowerState)->Get();
     st.path = &path;
     st.follower = &follower;
+
+    if (TryCutMeshReturn(st))
+        return true;
 
     FillPathObs(st, obs);
     if (DungeonClearApproach::Verdict const vB = DungeonClearApproach::DecideApproach(obs);

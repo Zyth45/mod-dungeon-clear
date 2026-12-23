@@ -324,6 +324,16 @@ void DungeonClearStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
         { NextAction("dungeon clear hazard vacate", DcRel::HazardVacate) }));
 #endif
 
+    // Road's snake statues: OUTSIDE the #if above. The module's ground-hazard
+    // guard has no entry for them, so with it owning the hazards this node is
+    // the only way out of a breath. t/TestStatueBreath.cpp checks it stays here.
+    triggers.push_back(new TriggerNode(
+        "dungeon clear road breath vacate",
+        { NextAction("dungeon clear road breath vacate", DcRel::HazardVacate) }));
+    triggers.push_back(new TriggerNode(
+        "dungeon clear road breath hold",
+        { NextAction("dungeon clear road breath hold", DcRel::RoadBreathHold) }));
+
     // Halls of Reflection only: while the escape is running, step FORWARD out of
     // the Lich King's ring rather than radially away from it. Registered in BOTH
     // engines like the vacate it sits above — the escape is a permanent combat
@@ -347,6 +357,15 @@ void DungeonClearStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
         "dungeon clear iron hall safe spot",
         { NextAction("dungeon clear iron hall safe spot", DcRel::IronHallSafeSpot) }));
 #endif
+
+    // Road to De Other Side only: inside the Chimeric Embryo's poison circle
+    // while his waves orbit it. BOTH engines, for the Iron Hall's reason: the
+    // boss and the eggs are not attackable during the phase, so a bot can be on
+    // either engine. Inert everywhere else: the trigger's first test is the map
+    // id. See DungeonClearEmbryoWavesTrigger.
+    triggers.push_back(new TriggerNode(
+        "dungeon clear embryo waves",
+        { NextAction("dungeon clear embryo waves", DcRel::EmbryoWaves) }));
 
     // The Oculus only: the rider rung. Registered in BOTH engines — a rider never
     // reaches the combat engine (the drake seat has no CAN_ATTACK), and a member
@@ -639,6 +658,16 @@ void DungeonClearCombatStrategy::InitTriggers(std::vector<TriggerNode*>& trigger
         { NextAction("dungeon clear hazard vacate", DcRel::HazardVacate) }));
 #endif
 
+    // Road's snake statues: OUTSIDE the #if above. The module's ground-hazard
+    // guard has no entry for them, so with it owning the hazards this node is
+    // the only way out of a breath. t/TestStatueBreath.cpp checks it stays here.
+    triggers.push_back(new TriggerNode(
+        "dungeon clear road breath vacate",
+        { NextAction("dungeon clear road breath vacate", DcRel::HazardVacate) }));
+    triggers.push_back(new TriggerNode(
+        "dungeon clear road breath hold",
+        { NextAction("dungeon clear road breath hold", DcRel::RoadBreathHold) }));
+
     // Halls of Reflection only: while the escape is running, step FORWARD out of
     // the Lich King's ring rather than radially away from it. Registered in BOTH
     // engines like the vacate it sits above — the escape is a permanent combat
@@ -662,6 +691,15 @@ void DungeonClearCombatStrategy::InitTriggers(std::vector<TriggerNode*>& trigger
         "dungeon clear iron hall safe spot",
         { NextAction("dungeon clear iron hall safe spot", DcRel::IronHallSafeSpot) }));
 #endif
+
+    // Road to De Other Side only: inside the Chimeric Embryo's poison circle
+    // while his waves orbit it. BOTH engines, for the Iron Hall's reason: the
+    // boss and the eggs are not attackable during the phase, so a bot can be on
+    // either engine. Inert everywhere else: the trigger's first test is the map
+    // id. See DungeonClearEmbryoWavesTrigger.
+    triggers.push_back(new TriggerNode(
+        "dungeon clear embryo waves",
+        { NextAction("dungeon clear embryo waves", DcRel::EmbryoWaves) }));
 
     // Blackrock Depths' Lyceum only, combat engine: in a fight inside the room,
     // every member but the tank stays within 15yd of the tank — how a real group

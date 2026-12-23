@@ -630,6 +630,31 @@ public:
     bool IsActive() override;
 };
 
+// ROAD TO DE OTHER SIDE ONLY (map 937), every role, BOTH engines, registered
+// outside every "module owns" #if: CoA Combat's ground-hazard guard (A5) has no
+// entry for the snake statues, so this one must run whoever owns the generic
+// hazards. Fires in a fight, or standing still out of one, inside a statue's
+// breath (DcStatueBreath::VacateBreath).
+class DungeonClearRoadBreathVacateTrigger : public Trigger
+{
+public:
+    DungeonClearRoadBreathVacateTrigger(PlayerbotAI* botAI)
+        : Trigger(botAI, "dungeon clear road breath vacate", 1)
+    {
+    }
+    bool IsActive() override;
+};
+
+// ROAD ONLY (map 937), every role, BOTH engines. In a party fight, out of every
+// box, a box of a snake statue lies within 4yd on the way to whom the bot works on
+// (DcStatueBreath::HoldInFight decides in the action).
+class DungeonClearRoadBreathHoldTrigger : public Trigger
+{
+public:
+    DungeonClearRoadBreathHoldTrigger(PlayerbotAI* botAI) : Trigger(botAI, "dungeon clear road breath hold", 1) {}
+    bool IsActive() override;
+};
+
 // HALLS OF REFLECTION ONLY (map 668), every role, BOTH engines. Fires while the
 // escape is running and THIS bot is either inside the Lich King's Remorseless
 // Winter ring or has fallen behind him along the path.
@@ -685,6 +710,20 @@ class DungeonClearIronHallSafeSpotTrigger : public Trigger
 public:
     DungeonClearIronHallSafeSpotTrigger(PlayerbotAI* botAI)
         : Trigger(botAI, "dungeon clear iron hall safe spot", 1)
+    {
+    }
+    bool IsActive() override;
+};
+
+// ROAD TO DE OTHER SIDE ONLY, both engines: active for any member of a running
+// clear while the Chimeric Embryo's poison circle is up and the member stands
+// further than DcEmbryoWaves::HOLD from its middle — and for as long as its walk
+// in is in flight. Free on every other map: the first test is the map id.
+class DungeonClearEmbryoWavesTrigger : public Trigger
+{
+public:
+    DungeonClearEmbryoWavesTrigger(PlayerbotAI* botAI)
+        : Trigger(botAI, "dungeon clear embryo waves", 1)
     {
     }
     bool IsActive() override;

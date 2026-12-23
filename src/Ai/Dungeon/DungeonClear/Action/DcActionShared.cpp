@@ -451,10 +451,19 @@ namespace DcActionShared
         if (path.reachable && path.complete && !path.startFarFromPoly && appr.engageWalkTarget.IsEmpty() &&
             !bot->GetVehicle() && !bot->IsFalling())
         {
+            if (appr.lastRoutableMap != bot->GetMapId())
+                appr.routableTrail.clear();
             appr.lastRoutableFrom = bot->GetPosition();
             appr.lastRoutableMap = bot->GetMapId();
             appr.hasRoutableFrom = true;
+            DcCutMesh::Remember(appr.routableTrail, appr.lastRoutableFrom);
         }
+
+        // How long the route has been cut (TryCutMeshReturn).
+        if (!path.meshCut)
+            appr.meshCutSinceMs = 0;
+        else if (appr.meshCutSinceMs == 0)
+            appr.meshCutSinceMs = std::max<uint32>(now, 1);
 
         // SEED the follower rather than flatly resetting it. For a route built
         // from the bot's own position the two are identical (SeedCursor early-
@@ -562,6 +571,7 @@ namespace DcActionShared
                     // thread WITHOUT redoing the heavy A* we already offloaded.
                     built = StridedPathfinder::Build(bot, target.mapId, target.entry,
                                                      target.x, target.y, target.z, 16, /*skipLongRange*/ true);
+                    built.meshCut = raw.meshCut;
                 }
                 // Stamp the retarget baseline from the coords the route was BUILT
                 // toward (raw.tx/ty/tz), not target's possibly-drifted live coords,

@@ -80,6 +80,13 @@ public:
         bool redrawn = false;     // already swapped for another draw once
         std::uint8_t coaRedraws = 0;  // CoA slot: characters tried after the first
         std::uint8_t requeues = 0;  // times put back after the core ejected it
+        // A bot borrowed from the world (DungeonQueueFill.WorldBots) instead of
+        // claimed from the reserve: never relevelled, regeared nor moved to a
+        // capital, never logged out, and walked back to `home` on release.
+        bool world = false;
+        DcDungeonQueueFillPlanner::Slot reservePlan;  // the planned draw, for the reserve
+        std::uint32_t homeMap = 0;
+        float homeX = 0.0f, homeY = 0.0f, homeZ = 0.0f, homeO = 0.0f;
     };
 
     // Record an intent. `player` is the queuing player (the group leader for a
@@ -123,7 +130,10 @@ public:
     // waiting on a queue that is quietly slower than they were promised.
     // Cancelling, matching with real players, and the player leaving the
     // group are not failures and say nothing.
-    void Release(std::string const& reason, bool notifyPlayer = false);
+    // `playerReason`: the few plain words the player reads in the failure
+    // notice (FailureNotice); `reason` stays the operator's wording.
+    void Release(std::string const& reason, bool notifyPlayer = false,
+                 std::string const& playerReason = {});
 
     std::string StatusLine() const;
 
@@ -203,6 +213,12 @@ private:
 
     // Record the roster this fill is fielding as the player's last party.
     void RememberRoster();
+    // Before the reserve: take online world bots for the slots they fit
+    // (DcWorldBotPicker), lend them, and tell the player. Once per job.
+    void ClaimWorldBots();
+    // On release: hand a world bot back where it was (the filet when the LFG
+    // teleport out did not bring it home), and end the loan.
+    void ReturnWorldBot(Slot const& slot, Player* bot);
 
     // Re-draw slot `i` on a different class of the same role. False when
     // nothing is left to try (or the slot has already been swapped once).
@@ -286,6 +302,13 @@ private:
     ObjectGuid _formedGroupGuid;
     bool _handedOff = false;
     bool _autoClearIssued = false;
+    bool _worldBotsTried = false;
+    // The bot factory keeps a reserve bot's own level at the player's level
+    // (self-found): only reserve bots already in _band may be claimed.
+    bool _reserveKeepsLevel = false;
+    std::pair<std::uint32_t, std::uint32_t> _band{0, 255};
+    bool ReserveFits(ObjectGuid guid) const;
+    void ReleaseNoSelfFoundBot(Slot const& slot);
     // A proposal that fails re-queues the survivors; the core will try again.
     // Sit through exactly one of those before giving up.
     bool _sawProposal = false;
@@ -296,6 +319,7 @@ private:
     std::uint32_t _totalMs = 0;
     std::string _releaseReason;
     bool _notifyPlayer = false;
+    std::string _playerReason;
 };
 
 #endif  // _PLAYERBOT_DCDUNGEONQUEUEFILLJOB_H

@@ -2154,6 +2154,55 @@ DungeonClear.DungeonQueueFill.AutoClear = 0
 
 DungeonClear.DungeonQueueFill.LogoutOnRelease = 1
 
+#
+#    DungeonClear.DungeonQueueFill.WorldBots
+#        Where the fill looks for bots before the addclass reserve.
+#        0 = the reserve only.
+#        1 = first free bots already online in the queuing player's guild, then
+#            in the guild named by DungeonQueueFill.PreferGuild.
+#        2 = as 1, then any free bot of the player's faction already online.
+#        A bot taken from the world comes as it is: its level, talents, gear,
+#        guild and position are never changed. A bot that does not fit the
+#        dungeon (level outside its range, no spec for the missing role, in a
+#        group, an instance, a fight or a queue, or busy for the bot module)
+#        is passed over, and the role goes to the reserve. It is not logged
+#        out when the player leaves: it walks back into its own life.
+#        What it is given, on every realm, Squid World and self-found mode
+#        included: the dungeon's entry requirements it lacks (the attunement
+#        quests marked done, achievements, key items: they last), and full
+#        health; a death knight that never finished its starting chain has
+#        it credited, as every filled bot does. Its level, talents, gear and
+#        guild are never changed.
+#        Known limit: the queue matches the bots one by one, so a world bot
+#        may be matched into ANOTHER player's group. It then stays there
+#        (pulling it out would break that player's dungeon) and its loan
+#        runs until it expires, two hours at most.
+#
+#        Default: 0
+#
+
+DungeonClear.DungeonQueueFill.WorldBots = 0
+
+#
+#    DungeonClear.DungeonQueueFill.PreferGuild
+#        The name of a guild whose online bots are asked after the player's
+#        own guild (WorldBots 1 or 2). Empty: none.
+#
+#        Default: ""
+#
+
+DungeonClear.DungeonQueueFill.PreferGuild = ""
+
+#
+#    DungeonClear.DungeonQueueFill.WorldBotCooldown
+#        Seconds a world bot rests after a fill lent it, before another fill
+#        may take it, so a busy queue does not empty a guild.
+#
+#        Default: 600
+#
+
+DungeonClear.DungeonQueueFill.WorldBotCooldown = 600
+
 ###############################################################################
 #
 #   BATTLEGROUND INSTANT QUEUE FILL (DungeonClear.BgQueueFill.*)

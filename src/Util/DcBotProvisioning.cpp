@@ -5,7 +5,9 @@
 
 #include "Util/DcBotProvisioning.h"
 
+#include "Bag.h"
 #include "Item.h"
+#include "Log.h"
 #include "Player.h"
 
 #include "PlayerbotAI.h"
@@ -90,9 +92,71 @@ namespace DcBotProvisioning
         factory.InitAmmo();
     }
 
-    void Roll(Player* bot, std::uint32_t level, std::uint32_t quality,
-              std::uint32_t gearScoreLimit, int specNo)
+    std::string GearTrace(Player* bot)
     {
+        if (!bot)
+            return "no bot";
+        std::uint32_t worn = 0;
+        std::uint32_t ilvlSum = 0;
+        for (std::uint8_t slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+        {
+            if (slot == EQUIPMENT_SLOT_BODY || slot == EQUIPMENT_SLOT_TABARD)
+                continue;
+            if (Item const* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+            {
+                ++worn;
+                ilvlSum += item->GetTemplate()->ItemLevel;
+            }
+        }
+        Item const* mainHand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
+        std::uint32_t inBags = 0;
+        std::string bagEntries;
+        auto noteBagItem = [&inBags, &bagEntries](Item const* item)
+        {
+            if (!item || (item->GetTemplate()->Class != ITEM_CLASS_ARMOR &&
+                          item->GetTemplate()->Class != ITEM_CLASS_WEAPON))
+                return;
+            if (++inBags <= 8)
+                bagEntries += (bagEntries.empty() ? "" : " ") + std::to_string(item->GetEntry());
+        };
+        for (std::uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+            noteBagItem(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
+        for (std::uint8_t bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
+            if (Bag const* pack = bot->GetBagByPos(bag))
+                for (std::uint32_t i = 0; i < pack->GetBagSize(); ++i)
+                    noteBagItem(pack->GetItemByPos(static_cast<std::uint8_t>(i)));
+        // Weapon skills the bot holds (value > 0), by skill line id.
+        static constexpr std::uint16_t kWeaponSkills[] = {
+            SKILL_AXES,     SKILL_2H_AXES,  SKILL_SWORDS,       SKILL_2H_SWORDS, SKILL_MACES,
+            SKILL_2H_MACES, SKILL_DAGGERS,  SKILL_STAVES,       SKILL_POLEARMS,  SKILL_FIST_WEAPONS,
+            SKILL_BOWS,     SKILL_GUNS,     SKILL_CROSSBOWS,    SKILL_WANDS,     SKILL_THROWN};
+        std::string weaponSkills;
+        for (std::uint16_t const skill : kWeaponSkills)
+            if (bot->GetSkillValue(skill))
+                weaponSkills += (weaponSkills.empty() ? "" : " ") + std::to_string(skill);
+        char const* role = PlayerbotAI::IsTank(bot) ? "tank" : PlayerbotAI::IsHeal(bot) ? "heal" : "dps";
+        bool const selfFound = PlayerbotFactory::SelfFoundAt(bot->GetLevel()) || PlayerbotFactory::IsSelfFoundBot(bot);
+        return "level " + std::to_string(bot->GetLevel()) + ", " + std::to_string(worn) + " worn (mean ilvl " +
+               std::to_string(worn ? ilvlSum / worn : 0) + "), main hand " +
+               std::to_string(mainHand ? mainHand->GetEntry() : 0) + ", skills cloth/leather/mail/plate/shield " +
+               std::to_string(bot->GetSkillValue(SKILL_CLOTH)) + "/" + std::to_string(bot->GetSkillValue(SKILL_LEATHER)) +
+               "/" + std::to_string(bot->GetSkillValue(SKILL_MAIL)) + "/" +
+               std::to_string(bot->GetSkillValue(SKILL_PLATE_MAIL)) + "/" +
+               std::to_string(bot->GetSkillValue(SKILL_SHIELD)) + ", " + role + ", self-found " +
+               (selfFound ? "yes" : "no") + ", weapon skills [" + weaponSkills + "], " + std::to_string(inBags) +
+               " gear in bags [" + bagEntries + "]";
+    }
+
+    void Roll(Player* bot, std::uint32_t level, std::uint32_t quality,
+              std::uint32_t gearScoreLimit, int specNo, std::string const* trace)
+    {
+        auto step = [bot, trace](char const* what)
+        {
+            if (trace)
+                LOG_INFO("playerbots.dungeonclear.queuefill", "QUEUEFILL {} gear {} after {}: {}", *trace,
+                         bot->GetName(), what, GearTrace(bot));
+        };
+        step("claim");
         // Full roll at the target level first (Randomize includes GiveLevel and
         // re-picks talents), then force the role spec and re-gear for it — the
         // same sequence the `talents spec` chat command uses.
@@ -105,8 +169,23 @@ namespace DcBotProvisioning
         // pieces and the new limit would look ignored. Every test bot starts bare and
         // is geared from scratch, which is the `autogear`-on-a-stripped-bot behaviour
         // a run needs to be reproducible.
-        StripEquipment(bot);
+        //
+        // Not on a bot the factory treats as self-found (AiPlayerbot.CoaSelfFound
+        // up to CoaSelfFoundMaxLevel, or one of CoaSelfFoundBotsPercent): its
+        // InitEquipment makes no gear then, so a strip would leave the bot bare
+        // but for whatever it later pulls out of its bags. It keeps what it wears.
+        bool const factoryGears = !PlayerbotFactory::SelfFoundAt(level) &&
+                                  !PlayerbotFactory::SelfFoundAt(bot->GetLevel()) &&
+                                  !PlayerbotFactory::IsSelfFoundBot(bot);
+        if (factoryGears)
+        {
+            StripEquipment(bot);
+            step("strip");
+        }
+        else
+            step("no strip: the factory will not gear this self-found bot, it keeps its gear");
         factory.Randomize(false);
+        step("randomize");
         if (specNo >= 0)
         {
             PlayerbotFactory::InitTalentsBySpecNo(bot, specNo, true);
@@ -153,5 +232,7 @@ namespace DcBotProvisioning
 
         if (PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot))
             botAI->ResetStrategies();
+        if (specNo >= 0)
+            step("spec");
     }
 }

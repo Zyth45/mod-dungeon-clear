@@ -388,11 +388,19 @@ namespace DungeonClearMath
     // sticky, the walk carries that mob out of the band, the trigger drops, Advance
     // climbs back, and it repeats (tr-20260927-201144-5, Karazhan ramp to
     // Terestian: a Mana Feeder 90yd back vs an Arcane Protector patrolling ahead).
-    // Returns true to drop the sticky for the fresh pick: a different fresh pick
-    // exists, the sticky is out of combat, and the sticky is more than `margin`
-    // farther away than the fresh pick.
+    // Returns true to drop the sticky for the fresh pick when a different fresh
+    // pick exists and the sticky is out of combat, and either:
+    //  - the sticky is outside the corridor band the fresh pick came from
+    //    (`stickyInBand` false). Distance cannot see this case: on a ramp the
+    //    sticky can be a mob on the floor below, NEARER than the pack ahead the
+    //    trigger names, so the margin never fires, and each walk-in drags the
+    //    tank down the ramp until the off-line rejoin strikes out. Or
+    //  - the sticky is more than `margin` farther away than the fresh pick (the
+    //    fallback when band membership is unknown: pass `stickyInBand` true).
+    // Two in-band corridor mobs at comparable range keep the sticky: no flip-flop.
     bool ShouldDropTrashSticky(bool haveFresh, bool freshIsSticky, bool stickyInCombat,
-                               float stickyDist, float freshDist, float margin);
+                               bool stickyInBand, float stickyDist, float freshDist,
+                               float margin);
 
     // Orphaned-pull release gate (pure). The effective pull mode can be forced
     // OFF while a pull is still standing — a PERSISTENT anchored event takes the
@@ -696,6 +704,15 @@ namespace DungeonClearMath
     inline bool IsUnresolvableCombatHolder(bool isCreature, bool isTrigger)
     {
         return isCreature && isTrigger;
+    }
+
+    // Leader-assist groupmate fallback, with hysteresis (DC_LEADER_ASSIST_COLOCATED_
+    // RELEASE): yield inside `colocated`, and keep yielding out to `release` for the
+    // member the rung last yielded beside. True = yield the tick to the ladder.
+    inline bool LeaderAssistFallbackYields(float memberDist, bool latchedOnMember,
+                                           float colocated, float release)
+    {
+        return memberDist <= colocated || (latchedOnMember && memberDist <= release);
     }
 
     // "Can this follower attack from where it stands?" for the camp-assist handoff,

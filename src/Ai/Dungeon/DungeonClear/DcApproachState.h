@@ -10,6 +10,7 @@
 #include "ObjectGuid.h"
 #include "Position.h"
 #include "Timer.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcCutMesh.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcProgressWatchdog.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearMath.h"
 #include <algorithm>
@@ -240,6 +241,15 @@ struct DcApproachState
     bool hasRoutableFrom = false;
     uint32 routableReturns = 0;
 
+    // A route the navmesh itself cuts (TryCutMeshReturn, DcCutMesh.h): the last
+    // few places a complete route was built from, when the current cut began, when
+    // a cut last sent the tank back (kept across objectives: it spaces the returns
+    // out), and whether this objective has had its one search of the trail.
+    std::vector<Position> routableTrail;
+    uint32 meshCutSinceMs = 0;
+    uint32 meshCutReturnMs = 0;
+    bool meshCutSearched = false;
+
     // Route-point hops taken by an exhausted stuck ladder (DoStuckRecover).
     // Per objective.
     uint32 ladderHops = 0;
@@ -469,6 +479,8 @@ struct DcApproachState
         nudgeAttempts       = 0;
         partyNotReadyTicks  = 0;
         routableReturns     = 0;
+        meshCutSinceMs      = 0;
+        meshCutSearched     = false;
         ladderHops          = 0;
         lastPos             = Position();
         skirtOrbitDir       = 0;

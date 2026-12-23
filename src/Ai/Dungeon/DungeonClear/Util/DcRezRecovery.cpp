@@ -20,6 +20,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/ChunkedPathfinder.h"
 #include "TestRun/DcTestDungeonRegistry.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearTuning.h"
+#include "Util/DcSpellCooldownCompat.h"
 
 #include <algorithm>
 #include <mutex>
@@ -71,14 +72,19 @@ namespace
     {
         switch (p->getClass())
         {
+            // A healing class counts only when it KNOWS a resurrect off cooldown: a
+            // priest below 10, or a Warcraft Reborn character made at a level
+            // without its trainer spells, knows none, and a druid's only one may
+            // be on cooldown. Counted by class alone, the party waited on a rez
+            // that could not come until the recovery timed out.
             case CLASS_PRIEST:
             case CLASS_PALADIN:
             case CLASS_SHAMAN:
             case CLASS_DRUID:
-                return true;
+                return DcRezRecovery::KnownResurrectSpell(p) != nullptr || HoldsResurrectOffer(p);
             // The other six stock classes cannot know a spell with effect 18 or
-            // 113 (checked against Spell.dbc). Listing them keeps stock literally
-            // unchanged and keeps them off the scan and its lock.
+            // 113 (checked against Spell.dbc). Listing them keeps them off the
+            // scan and its lock.
             case CLASS_WARRIOR:
             case CLASS_ROGUE:
             case CLASS_HUNTER:
@@ -501,6 +507,7 @@ namespace
                 in.timeoutMs + (deadCount > 1 ? (deadCount - 1) * DC_REZ_RAID_PER_CORPSE_MS
                                               : 0);
             in.timeoutMs = std::min(scaled, in.timeoutMs * 2);
+            in.standDownOnTimeout = true;
         }
         in.partyEngaged = partyEngaged;
         in.anySurvivorCombatFlagged = anySurvivorCombatFlagged;
@@ -532,6 +539,16 @@ namespace
                          "[DC:{}] post-combat rez: nobody raised for {}s, clearing short-handed",
                          owner->GetName(), DC_REZ_RAID_STALL_MAX_MS / 1000);
             }
+        }
+
+        // The kernel's raid timeout stand-down (Inputs::standDownOnTimeout): logged
+        // once per stall, like the raise-nobody bound above.
+        if (mutate && !run.rezStalled && plan.verdict.reason == DcRezDecision::Reason::StalledStandDown)
+        {
+            run.rezStalled = true;
+            LOG_INFO("playerbots.dungeonclear",
+                     "[DC:{}] post-combat rez: recovery timed out in a raid, clearing short-handed",
+                     owner->GetName());
         }
 
         // Advance the floor's clocks from the verdict we just got. They can only be
@@ -666,7 +683,7 @@ namespace DcRezRecovery
             -> SpellInfo const*
         {
             for (uint32 spellId : spellIds)
-                if (!p->HasSpellCooldown(spellId))
+                if (!DcCooldown::Has(p, spellId))
                     return sSpellMgr->GetSpellInfo(spellId);
             return nullptr;
         };

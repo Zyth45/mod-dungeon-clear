@@ -254,6 +254,11 @@ struct DcRunState
     DcRunProgress::Mark progress;
     DcRunProgress::Mark purgeProgress;
 
+    // === final-loot hold (leader-owned) ===========================================
+    // getMSTime() the all-cleared trigger first held the run end for pending boss
+    // loot (0 = not holding). Capped by DcLootPolicy::kFinalLootWaitMs.
+    uint32 finalLootHoldSinceMs = 0;
+
     // === Blackwing Lair — Razorgore's orb and egg run (leader-owned) =============
     // The one encounter DC orchestrates from INSIDE a raid fight (see
     // DungeonEvent::encounterActive). All of it is the leader's; the runner GUID is
@@ -462,6 +467,13 @@ struct DcRunState
     // tank (0 = it is not closing up). The latch is the hysteresis: begun past
     // LEASH, the walk runs until CLOSE_TO, not until the bot crosses LEASH again.
     uint32 lyceumCloseUpMs = 0;
+
+    // --- Road to De Other Side: the Chimeric Embryo's waves (map 937) ---------
+    //
+    // When this bot started walking inside the poison circle (0 = it is not).
+    // The latch is the hysteresis: begun past DcEmbryoWaves::HOLD, the walk runs
+    // until ARRIVE, not until the bot crosses HOLD again.
+    uint32 embryoRingMs = 0;
 
     // --- The Culling of Stratholme: the ten waves (map 595) ------------------
     //

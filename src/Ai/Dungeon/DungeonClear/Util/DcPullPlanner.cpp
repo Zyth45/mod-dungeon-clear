@@ -4,6 +4,7 @@
  */
 
 #include "DcPullPlanner.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcStatueBreath.h"
 
 #include "Ai/Dungeon/DungeonClear/Util/DcFormation.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
@@ -1630,8 +1631,21 @@ void DcPullPlanner::MaintainScoutCamp(PlayerbotAI* botAI, AiObjectContext* ctx)
         // behind it. ComputeTrailCamp falls back to the tank position itself
         // when no trail exists yet (mode just toggled on, tank hasn't moved).
         std::optional<Position> const seed = ComputeTrailCamp(botAI, setback, maxDrag);
-        camp = seed ? *seed
-                    : Position(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+        Position const first = seed ? *seed
+                                    : Position(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+        // Road's snake statues: a fight ending on the stairs clears the camp with
+        // the tank still in a breath; never seed it there (holding at camp
+        // outranks the vacate). The nearest safe floor instead, else no camp yet.
+        if (DcStatueBreath::IsInBreath(bot, first.GetPositionX(), first.GetPositionY(), first.GetPositionZ()))
+        {
+            std::vector<DcStatueBreath::SafePoint> const safe = DcStatueBreath::SafePoints(
+                bot, first.GetPositionX(), first.GetPositionY(), first.GetPositionZ());
+            if (safe.empty())
+                return;
+            camp = Position(safe.front().x, safe.front().y, safe.front().z);
+        }
+        else
+            camp = first;
     }
 
     // TRAIL the camp forward while merely scouting (phase Idle, out of combat).
@@ -1662,8 +1676,13 @@ void DcPullPlanner::MaintainScoutCamp(PlayerbotAI* botAI, AiObjectContext* ctx)
     if (std::optional<Position> trail = ComputeTrailCamp(botAI, setback, maxDrag))
     {
         Position const tankPos(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
-        if (campUnset ||
-            trail->GetExactDist2d(&tankPos) + 3.0f < camp.GetExactDist2d(&tankPos))
+        // Road's snake statues: never trail the camp into a breath on the stairs;
+        // the party would hold there (StayAtCamp and the pull outrank the vacate).
+        // The camp waits behind until the trail is clear again.
+        bool const trailInBreath = DcStatueBreath::IsInBreath(
+            bot, trail->GetPositionX(), trail->GetPositionY(), trail->GetPositionZ());
+        if (!trailInBreath && (campUnset ||
+            trail->GetExactDist2d(&tankPos) + 3.0f < camp.GetExactDist2d(&tankPos)))
         {
             camp = *trail;
             DC_PULL_TRACE("[DC:{}] scout: trailing camp -> ({:.1f},{:.1f},{:.1f}) "

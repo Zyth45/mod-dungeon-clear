@@ -68,6 +68,8 @@
 #include "RandomPlayerbotMgr.h"
 #include "Spell.h"
 #include "SpellInfo.h"
+#include "Config.h"
+#include "TestRun/DcTestComp.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRealRunTracker.h"
 #include <cstring>
@@ -84,6 +86,7 @@
 #include "TestRun/DcSelfFoundPlanner.h"
 #include "DcStrategyGate.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPetStance.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcStatueBreath.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcBreathGuard.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcLeaderSignal.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPlayerLed.h"
@@ -102,7 +105,7 @@
 #endif
 
 // The release this tree ships as (the tag is v<version>).
-constexpr char const* kDungeonClearVersion = "3.3.0";
+constexpr char const* kDungeonClearVersion = "3.6.1";
 
 #if __has_include("CoaGroupTank.h") && __has_include("CoaHealEscort.h")
 #include "CoaGroupTank.h"
@@ -453,6 +456,12 @@ public:
         // The one tunable a reload CANNOT apply: say so rather than leaving an
         // admin to wonder why the module is still running (or still absent).
         DcModule::WarnIfConfDiffersFromLatch();
+        // Warcraft Reborn bars some classes' tank tree for every bot (the death
+        // knight by default): the comp draws (test runs, queue fills, the lab)
+        // must never hand that class the tank seat. Off Reborn: nothing barred.
+        bool const reborn = sConfigMgr->GetOption<std::string>("CoA.ClassModel", "coa", false) == "wcr";
+        DcTestComp::SetNoTankClasses(
+            reborn ? sConfigMgr->GetOption<std::string>("AiPlayerbot.CoaWcrNoTankClasses", "6", false) : "");
     }
 
 private:
@@ -742,6 +751,61 @@ public:
             return;
         if (Player* player = attacker->ToPlayer())
             DcLeaderSignal::NoteLeaderHit(player);
+    }
+};
+
+// Road diagnostic: one line per Venom Trap hit on a player (the snake statues,
+// creature 162975), with the wall-clock ms the combat logs use, so a volley can
+// be matched to where each bot stood and what it was doing. Off map 937 it costs
+// one compare per hit.
+class DungeonClearRoadTrapDiagScript : public UnitScript
+{
+public:
+    DungeonClearRoadTrapDiagScript()
+        : UnitScript("DungeonClearRoadTrapDiagScript", true, {
+            UNITHOOK_ON_DAMAGE
+        }) {}
+
+    void OnDamage(Unit* attacker, Unit* victim, uint32& damage) override
+    {
+        if (!attacker || !victim || attacker->GetMapId() != DcStatueBreath::kMapRoad)
+            return;
+        Creature const* statue = attacker->ToCreature();
+        Player* const player = victim->ToPlayer();
+        if (!statue || !player || statue->GetEntry() != DcStatueBreath::kTrapEntry)
+            return;
+        Player* const tank = DcLeaderSignal::FindLeaderTank(player);
+        LOG_INFO("playerbots.dungeonclear",
+                 "[DC:{}] venom trap hit {} at ({:.1f},{:.1f},{:.1f}) t={} combat={} moving={} sitting={} "
+                 "casting={} tank={:.1f}yd boxed={} cycle={}", player->GetName(), damage, player->GetPositionX(),
+                 player->GetPositionY(), player->GetPositionZ(), DcStatueBreath::WallMs(),
+                 player->IsInCombat() ? 1 : 0, player->isMoving() ? 1 : 0, player->IsSitState() ? 1 : 0,
+                 player->IsNonMeleeSpellCast(false) ? 1 : 0,
+                 tank && tank != player && tank->IsInMap(player) ? player->GetExactDist(tank) : -1.0f,
+                 DcStatueBreath::IsInBreath(player, 0.0f) ? 1 : 0,
+                 // A hit no computed burn explains: the trap's durations differ from
+                 // the defaults DC reads its wave with (a GM command changed them?).
+                 DcStatueBreath::AnyBurningOver(player->GetPositionX(), player->GetPositionY(),
+                                                player->GetPositionZ(), 700) ? "ok" : "MISMATCH");
+
+        // A bot's AI does not think while it casts: a healer chaining heals in a
+        // box stays there tick after tick (the bench lost one so). A hit in the
+        // box breaks the cast off, so its next thought is the way out (55, over
+        // every heal).
+        bool allyDying = false;
+        if (Group* group = player->GetGroup())
+            for (GroupReference* ref = group->GetFirstMember(); ref && !allyDying; ref = ref->next())
+                if (Player* m = ref->GetSource())
+                    allyDying = m != player && m->IsInMap(player) && m->IsAlive() && m->GetHealthPct() < 20.0f;
+        if (GET_PLAYERBOT_AI(player) &&
+            DcStatueBreath::BreakCastInBreath(player->IsNonMeleeSpellCast(false, false, true),
+                                              DcStatueBreath::IsInBreath(player, 0.0f), allyDying,
+                                              player->GetHealthPct()))
+        {
+            player->InterruptNonMeleeSpells(false);
+            LOG_INFO("playerbots.dungeonclear", "[DC:{}] breaking off a cast in a snake statue's breath t={}",
+                     player->GetName(), DcStatueBreath::WallMs());
+        }
     }
 };
 
@@ -1455,6 +1519,7 @@ void AddSC_dungeon_clear_module()
     new DungeonClearSpectatorPlayerScript();
     new DungeonClearSpectatorDeathGuardScript();
     new DungeonClearLeaderFirstHitScript();
+    new DungeonClearRoadTrapDiagScript();
     new DungeonClearReaperScript();
     new DungeonClearZfStraySummonScript();
     new DungeonClearStratFallenCritterScript();

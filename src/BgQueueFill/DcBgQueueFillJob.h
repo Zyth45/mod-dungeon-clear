@@ -83,7 +83,7 @@ public:
         bool lfgLeaveSent = false;
         bool bgLeaveSent = false;
         bool queueSent = false;
-        bool redrawn = false;           // already swapped for another draw once
+        std::uint8_t redraws = 0;       // times swapped for another draw
         bool strategiesChecked = false; // battleground strategies confirmed once inside
         std::uint8_t requeues = 0;      // times put back after falling out of the queue
         std::uint32_t invitedMs = 0;    // how long the current invite has gone unanswered
@@ -173,7 +173,8 @@ private:
 
     // Re-draw slot `i` on a different pool character (and, if its class has
     // none, a different class of the same role). False when nothing is left
-    // to try or the slot has already been swapped once.
+    // to try or the slot has been swapped often enough: once, or a few times
+    // for a Conquest of Azeroth class, whose roles are only known in world.
     bool RedrawSlot(std::size_t i);
 
     ObjectGuid ClaimFor(Slot& slot);
@@ -181,6 +182,13 @@ private:
     // Random Battleground, phase B: the core has rolled the concrete map, so
     // re-plan against its maximum and add the extra slots. Once per fill.
     void MaybeTopUp(Battleground* bg);
+
+    // Both sides of one queue, uninvited players only.
+    std::uint32_t CountQueuedFor(std::uint8_t side) const;
+
+    // The player's match has no seat left for another bot of ours, the ones
+    // already waiting in its queue counted. False while there is no match.
+    bool PlayersMatchIsFull() const;
 
     // The battleground the player is invited to or inside, if any.
     Battleground* FindPlayersBattleground() const;

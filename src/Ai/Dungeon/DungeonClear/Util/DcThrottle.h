@@ -49,6 +49,7 @@ enum class DcThrottle : uint8
     HorStayAheadIssue,   // the HoR escape's per-follower forward step
     IronHallHopIssue,    // the BRD Iron Hall's hop to a fire-free stop
     LyceumCloseUpIssue,  // the BRD Lyceum close-up walk back to the tank
+    EmbryoWavesIssue,    // the Road Chimeric Embryo walk inside the poison circle
     TocMoveIssue,        // the ToC driver's point move (the horse, or the tank on foot)
     OcMoveIssue,         // the Oculus rider's drake move (the vehicle base) and its giver walk
     ChessMoveIssue,      // a Karazhan chess member's walk (sideline, a piece, Echo, the chest)

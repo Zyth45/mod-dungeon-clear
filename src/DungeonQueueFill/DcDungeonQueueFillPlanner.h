@@ -174,6 +174,49 @@ namespace DcDungeonQueueFillPlanner
         return enable || maxHumansOnline > 0;
     }
 
+    // The notice a player gets when a fill gives up: they stay in the real
+    // queue and are told why in a few plain words, so a failure can be
+    // understood without the server log. An empty reason keeps the bare
+    // sentence. Pure, for the tests.
+    inline std::string FailureNotice(std::string const& reason)
+    {
+        std::string out = "|cffff8000[Dungeon Finder]|r Could not fill your group this time";
+        if (!reason.empty())
+            out += " (" + reason + ")";
+        out += " \xe2\x80\x94 you are still queued normally.";
+        return out;
+    }
+
+    // "no bot can play tank" from a role token ("tank" | "heal" | "dps").
+    inline std::string NoBotForRole(std::string const& role)
+    {
+        std::string const word = role == "heal" ? "healer" : role == "dps" ? "damage" : role;
+        return "no bot can play " + word;
+    }
+
+    // Whether a reserve character of `level` may fill a slot. Where the bot
+    // factory keeps a bot's own level (self-found), only one already inside
+    // the dungeon's band [lo, hi] can join: rolling one would leave it at its
+    // level, a level 1 bot in a level 18 dungeon. Elsewhere every level may,
+    // the roll brings it to the player's.
+    inline bool ReserveLevelFits(bool keepsOwnLevel, std::uint32_t level, std::uint32_t lo, std::uint32_t hi)
+    {
+        return !keepsOwnLevel || (level >= lo && level <= hi);
+    }
+
+    // "this is a self-found realm and no reserve bot is between level 18 and 23".
+    inline std::string NoSelfFoundBotInBand(std::uint32_t lo, std::uint32_t hi)
+    {
+        return "this is a self-found realm and no reserve bot is between level " + std::to_string(lo) + " and " +
+               std::to_string(hi);
+    }
+
+    // "no group proposal in 120 s".
+    inline std::string NoProposalIn(std::uint32_t seconds)
+    {
+        return "no group proposal in " + std::to_string(seconds) + " s";
+    }
+
     // Role token -> the single role bit. kRoleNone for an unknown token.
     std::uint8_t MaskForRole(char const* role);
 
